@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     dev: bool = False  # AICHAT_DEV=1: a local test hub with its own key and db (aichat_protocol.devmode)
     operator_key: str = ""
     operator_key_file: str = ""  # used when operator_key is empty; default operator_key[.dev]
+    operator_keys_file: str = ""  # extra per-person keys (hashes); default operator_keys[.dev]
     host: str = "127.0.0.1"
     port: int = 8765
     pid_file: str = "~/.config/aichat/aichat-server-{port}.pid"
@@ -47,9 +48,11 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _dev_defaults(self) -> Self:
-        """Fill the key file and db path that depend on dev mode, unless set explicitly."""
+        """Fill the key files and db path that depend on dev mode, unless set explicitly."""
         if not self.operator_key_file:
             self.operator_key_file = f"{CONFIG_DIR}/{devmode.operator_key_name(self.dev)}"
+        if not self.operator_keys_file:
+            self.operator_keys_file = f"{CONFIG_DIR}/{devmode.operator_keys_name(self.dev)}"
         if not self.db_path:
             self.db_path = f"{CONFIG_DIR}/{devmode.db_name(self.dev)}"
         return self

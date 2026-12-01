@@ -91,6 +91,12 @@ The operator key comes from `$AICHAT_OPERATOR_KEY`, else from
 `~/.config/aichat/operator_key`. The server, `aichat ops`, `aichat session`
 and the UI login all use it.
 
+To let another person in without sharing your key, give them their own:
+`aichat-server operator add <name>` on the hub machine prints a new key once.
+They put it in their own `~/.config/aichat/operator_key`. `aichat-server
+operator remove <name>` revokes it; no restart is needed. Their key sees every
+namespace on the hub, like yours.
+
 For a local test run, set `AICHAT_DEV=1` for both the hub and the CLI. They
 then use `~/.config/aichat/operator_key.dev` and a separate database
 (`aichat-dev.db`), so the real key does not work on the test hub. Set it in the

@@ -42,6 +42,21 @@ The operator key comes from `AICHAT_OPERATOR_KEY`, else from
 `AICHAT_OPERATOR_KEY_FILE` (`~/.config/aichat/operator_key`). If neither
 exists, a random key is generated and logged.
 
+Other people get their own operator key, so you never share yours
+(`operators.py`). Run on the hub machine:
+
+```bash
+aichat-server operator add bob      # prints bob's key once; give it over a private channel
+aichat-server operator list         # names that have a key
+aichat-server operator remove bob   # revokes it at once
+```
+
+The keys live in `AICHAT_OPERATOR_KEYS_FILE` (`~/.config/aichat/operator_keys`,
+`operator_keys.dev` in dev mode), one `<name> <sha256>` line per person; only
+hashes are stored. The hub re-reads the file when it changes, so no restart is
+needed. A missing file means no extra keys. An extra key has the same rights
+as the main key: every namespace on the hub.
+
 Dev mode (`AICHAT_DEV=1`) is for a local test hub. It reads
 `~/.config/aichat/operator_key.dev` and stores data in
 `~/.config/aichat/aichat-dev.db`, so the real operator key never opens it and
@@ -105,6 +120,7 @@ lifecycle.py  per service: start in the background, detect, graceful stop, statu
 startlog.py   the version line a service writes to its log on start, read back by status
 ui_dev.py     the `ui` service: runs the ui/ Vite dev server
 tls.py        `aichat-server cert`: the private CA and server certificate for HTTPS
+operators.py  `aichat-server operator`: extra per-person operator keys (hashes in operator_keys)
 ```
 
 ### Agent lifetime (`service/lifetime.py`)

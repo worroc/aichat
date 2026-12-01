@@ -81,7 +81,9 @@ async def require_operator(
     request: Request,
     x_operator_key: Annotated[str | None, Header()] = None,
 ) -> None:
-    if not operator_key_ok(x_operator_key, request.app.state.settings.operator_key):
+    if operator_key_ok(x_operator_key, request.app.state.settings.operator_key):
+        return
+    if request.app.state.operator_keys.name_for(x_operator_key) is None:
         raise unauthorized("operator key required")
 
 

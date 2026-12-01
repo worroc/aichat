@@ -19,6 +19,7 @@ from .api.routes_ops import router as ops_router
 from .api.routes_reader import router as reader_router
 from .config import Settings
 from .notify import MemoryNotifier, Notifier
+from .operators import OperatorKeys
 from .service import build_services
 from .store import make_store
 from .store.base import Store
@@ -59,6 +60,7 @@ def create_app(
 
     app = FastAPI(title="aichat", version="0.1.0", lifespan=lifespan)
     app.state.settings = settings
+    app.state.operator_keys = OperatorKeys(Path(settings.operator_keys_file).expanduser())
     app.state.services = build_services(store, notifier, settings)
     app.state.rate = TokenBucket(settings.rate_per_sec, settings.rate_burst)
     app.state.join_rate = TokenBucket(settings.join_rate_per_sec, settings.join_rate_burst)

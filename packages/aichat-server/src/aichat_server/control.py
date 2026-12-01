@@ -1,5 +1,6 @@
 """`aichat-server`: start, stop, restart and show the status of the hub and the UI;
-`aichat-server cert` makes the HTTPS certificates (`tls.py`).
+`aichat-server cert` makes the HTTPS certificates (`tls.py`);
+`aichat-server operator` manages extra per-person operator keys (`operators.py`).
 
 Like `cong`: each subcommand takes service names (`hub`, `ui`); no names means
 all of them. The per-service logic lives in `lifecycle.py`.
@@ -11,10 +12,11 @@ import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 
 from aichat_protocol import envfile
 
-from . import lifecycle, main, startlog, tls, ui_dev
+from . import lifecycle, main, operators, startlog, tls, ui_dev
 from .config import Settings
 
 HELP = """services:
@@ -28,6 +30,7 @@ settings (environment variables):
   AICHAT_DB_PATH                  SQLite file (~/.config/aichat/aichat.db; aichat-dev.db in dev)
   AICHAT_OPERATOR_KEY             operator key; else read from AICHAT_OPERATOR_KEY_FILE
   AICHAT_OPERATOR_KEY_FILE        (~/.config/aichat/operator_key; operator_key.dev in dev)
+  AICHAT_OPERATOR_KEYS_FILE       extra per-person keys, hashes only (~/.config/aichat/operator_keys[.dev])
   AICHAT_PID_FILE                 hub pid file (~/.config/aichat/aichat-server-{port}.pid)
   AICHAT_UI_HOST, AICHAT_UI_PORT  where the UI listens (127.0.0.1, 5173)
   AICHAT_URL                      the hub the UI talks to (http://127.0.0.1:8765)
@@ -51,6 +54,9 @@ examples:
   AICHAT_DEV=1 aichat-server start     # local test hub: dev key and dev db, never the real key
   aichat-server cert                   # make the CA and server cert once; prints how to use them
   aichat-server cert --force --san 203.0.113.7   # reissue the server cert (new IP); the CA is kept
+  aichat-server operator add bob       # a personal operator key for bob, printed once; no restart needed
+  aichat-server operator list          # names that have a key
+  aichat-server operator remove bob    # revoke bob's key at once
 """
 ORDER = ("hub", "ui")  # start order; stop runs in reverse
 COLORS = {"up": "32", "down": "31", "busy": "33"}
@@ -77,7 +83,7 @@ def _parser() -> argparse.ArgumentParser:
         epilog=HELP,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    sub = parser.add_subparsers(dest="action", metavar="{start,stop,restart,status,cert}")
+    sub = parser.add_subparsers(dest="action", metavar="{start,stop,restart,status,cert,operator}")
     for action, text in (
         ("start", "start services in the background; report the ones already running"),
         ("stop", "stop services gracefully"),
@@ -89,6 +95,7 @@ def _parser() -> argparse.ArgumentParser:
         if action == "start":
             cmd.add_argument("--foreground", action="store_true", help="run one service attached to this shell")
     _cert_parser(sub)
+    _operator_parser(sub)
     return parser
 
 
@@ -99,6 +106,37 @@ def _cert_parser(sub) -> None:
     cmd.add_argument("--new-ca", action="store_true", help="also replace the CA; every client needs the new ca.pem")
     cmd.add_argument("--san", action="append", default=[], metavar="NAME_OR_IP",
                      help="extra name or IP for the cert, e.g. a NAT address (repeatable; also $AICHAT_TLS_SANS)")
+
+
+def _operator_parser(sub) -> None:
+    text = "manage extra per-person operator keys (the main key is not touched)"
+    cmd = sub.add_parser("operator", help=text, description=text)
+    ops = cmd.add_subparsers(dest="op_action", metavar="{add,list,remove}", required=True)
+    ops.add_parser("add", help="make a key for NAME and print it once").add_argument("name")
+    ops.add_parser("list", help="show the names that have a key")
+    ops.add_parser("remove", help="revoke NAME's key").add_argument("name")
+
+
+def _operator(args: argparse.Namespace) -> None:
+    path = Path(Settings().operator_keys_file).expanduser()
+    try:
+        _operator_action(args, path)
+    except (OSError, operators.OperatorKeyError) as exc:
+        print(f"aichat-server operator: {exc}", file=sys.stderr)
+        raise SystemExit(1) from None
+
+
+def _operator_action(args: argparse.Namespace, path: Path) -> None:
+    if args.op_action == "add":
+        key = operators.add(path, args.name)
+        print(f"operator key for {args.name} (shown once; give it over a private channel):\n{key}")
+        print(f"they put it in ~/.config/aichat/operator_key or $AICHAT_OPERATOR_KEY; stored as a hash in {path}")
+    elif args.op_action == "remove":
+        operators.remove(path, args.name)
+        print(f"removed {args.name}; the key stops working now")
+    else:
+        for name in sorted(operators.read(path)):
+            print(name)
 
 
 def _cert(args: argparse.Namespace) -> None:
@@ -192,6 +230,9 @@ def run(argv: list[str] | None = None) -> None:
         return
     if args.action == "cert":
         _cert(args)
+        return
+    if args.action == "operator":
+        _operator(args)
         return
     unknown = set(args.names) - set(ORDER)
     if unknown:
