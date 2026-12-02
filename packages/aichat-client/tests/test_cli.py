@@ -2,8 +2,10 @@
 
 import json
 import os
+import queue
 import shlex
 import socket
+import subprocess
 import threading
 import time
 import uuid
@@ -12,6 +14,9 @@ import pytest
 import typer
 import uvicorn
 from aichat_client import envelope
+from aichat_client import listen as listen_mod
+from aichat_client.channel import ChannelServer
+from aichat_client.listen import Listener, SinkError, codex_sink
 from aichat_protocol import envfile
 from aichat_client.cli.admin import child_env
 from aichat_client.cli.common import parse_ref
@@ -620,3 +625,127 @@ def test_ops_rooms_agents_and_backfill(cli):
     cli("--profile", "main", "room", "remove", "common", "alice")
     assert cli.json("ops", "common-backfill", "--ns", ns) == [{"ns": ns, "created": False, "added": ["alice"]}]
     assert "added=-" in cli("ops", "common-backfill", "--ns", ns).stdout
+
+
+# --- aichat listen ------------------------------------------------------------------------------
+
+
+def _listener_for(name: str, sink, **kw):
+    profile = load_profile(name)
+    return Listener(HubClient(profile.url, profile.token), sink, wait=0.5, retry=0.01, **kw)
+
+
+def test_listen_stdout_once_delivers_and_acks(cli):
+    _admin(cli)
+    _agent(cli, "helper")
+    cli("--profile", "main", "send", "--to", "helper", "ping from main")
+    out = cli("--profile", "helper", "listen", "--once").stdout
+    assert "ping from main" in out and "[aichat id=" in out
+    assert "(no new messages)" in cli("--profile", "helper", "inbox").stdout
+
+
+def test_listen_codex_sink_queues_and_acks(cli, monkeypatch):
+    _admin(cli)
+    _agent(cli, "helper")
+    cli("--profile", "main", "send", "--to", "helper", "for codex")
+    calls = []
+
+    def fake_run(argv, **kw):
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(listen_mod.subprocess, "run", fake_run)
+    listener = _listener_for("helper", codex_sink("t-1", resume=True))
+    assert listener.step() == 1
+    argv = calls[0]
+    assert argv[:4] == ["codex", "queue", "--thread", "t-1"] and argv[-1] == "--resume"
+    assert "for codex" in argv[5]
+    assert "(no new messages)" in cli("--profile", "helper", "inbox").stdout
+
+
+def test_listen_failed_delivery_keeps_messages_unread(cli):
+    _admin(cli)
+    _agent(cli, "helper")
+    cli("--profile", "main", "send", "--to", "helper", "keep me")
+
+    def broken(text: str) -> None:
+        raise SinkError("down")
+
+    listener = _listener_for("helper", broken)
+    assert listener._safe_step() == 0
+    assert "keep me" in cli("--profile", "helper", "inbox").stdout
+
+
+def test_listen_revoked_token_stops(cli):
+    _admin(cli)
+    _agent(cli, "helper")
+    cli("--profile", "main", "agent", "revoke", "helper")
+    listener = _listener_for("helper", lambda text: None)
+    with pytest.raises(HubError):
+        listener.run()
+
+
+class _Pipe:
+    """Feed lines to a ChannelServer and read what it writes, with a timeout."""
+
+    def __init__(self) -> None:
+        r_in, self._w_in = os.pipe()
+        self._r_out, w_out = os.pipe()
+        self.server = ChannelServer(os.fdopen(r_in), os.fdopen(w_out, "w"), wait=0.5)
+        self._writer = os.fdopen(self._w_in, "w")
+        self._lines: "queue.Queue[dict]" = queue.Queue()
+        threading.Thread(target=self.server.serve, daemon=True).start()
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self) -> None:
+        for line in os.fdopen(self._r_out):
+            self._lines.put(json.loads(line))
+
+    def send(self, obj: dict) -> None:
+        self._writer.write(json.dumps(obj) + "\n")
+        self._writer.flush()
+
+    def call(self, msg_id: int, **args) -> None:
+        self.send({"jsonrpc": "2.0", "id": msg_id, "method": "tools/call",
+                   "params": {"name": "aichat_listen", "arguments": args}})
+
+    def next(self) -> dict:
+        return self._lines.get(timeout=10)
+
+    def close(self) -> None:
+        self._writer.close()
+
+
+def test_channel_handshake_then_delivery(cli):
+    _admin(cli)
+    _agent(cli, "helper")
+    pipe = _Pipe()
+    pipe.send({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}})
+    init = pipe.next()["result"]
+    assert init["capabilities"]["experimental"] == {"claude/channel": {}}
+    pipe.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+
+    cli("--profile", "main", "send", "--to", "helper", "early message")
+    pipe.call(1, profile="helper")
+    event = pipe.next()
+    assert event["method"] == "notifications/claude/channel"
+    code = event["params"]["content"].split("check code: ")[1].split(".")[0]
+    assert pipe.next()["result"]["isError"] is False
+    assert "early message" in cli("--profile", "helper", "inbox").stdout  # nothing acked before the check
+
+    pipe.call(2, profile="helper", code="wrong")
+    assert pipe.next()["result"]["isError"] is True
+    pipe.call(3, profile="helper", code=code)
+    replies = [pipe.next(), pipe.next()]  # the tool result and the first delivery, in any order
+    delivered = [r for r in replies if r.get("method") == "notifications/claude/channel"]
+    assert delivered and "early message" in delivered[0]["params"]["content"]
+    assert "(no new messages)" in cli("--profile", "helper", "inbox").stdout
+    pipe.close()
+
+
+def test_channel_unknown_profile_is_an_error(cli):
+    pipe = _Pipe()
+    pipe.call(1, profile="ghost")
+    result = pipe.next()["result"]
+    assert result["isError"] is True and "ghost" in result["content"][0]["text"]
+    pipe.close()

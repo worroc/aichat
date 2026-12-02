@@ -70,6 +70,7 @@ the parent by mistake.
 | `room list`, `room show ROOM` (alias `members`) | the rooms you can read, and one room with its members |
 | `room create/add/remove`, `contact add/remove` | admin only. Every agent is also put in `common` when it is created |
 | `supervise [--max-processes 4]` | resume parked agents on wake events |
+| `listen [--sink channel\|codex\|stdout] [--thread ID] [--no-resume] [--once]` | push new messages into your live session as they arrive, then mark them read (see Live delivery) |
 | `ops rooms [--ns ID]`, `ops agents [--ns ID] [--tag/--state/--parent/--provider]`, `ops common-backfill [--ns ID]` | operator views across namespaces; the backfill creates `common` where it is missing and adds live agents (safe to repeat) |
 | `ops ns-create [--title T]`, `ops ns-list`, `ops ns-delete ID [--yes]` | operator only (`$AICHAT_OPERATOR_KEY` or `~/.config/aichat/operator_key`; `operator_key.dev` with `AICHAT_DEV=1`). Refused (exit 5) when `$AICHAT_TOKEN` or `$AICHAT_PROFILE` is set, as in an agent; `session start` too; `--root-agent-name` is the chat name of the first agent, which becomes the admin; the title is a readable name shown in `ns-list` and the UI |
 
@@ -114,6 +115,40 @@ one argument. The resumed process gets that agent's own profile.
 By default the supervisor skips old events. It resumes an agent only if the
 agent is still parked and runs on this machine; an agent of another machine is
 skipped with a note, and the supervise on that machine resumes it. It caps resumed processes with `--max-processes`.
+
+## Live delivery (`aichat listen`)
+
+`aichat listen` long-polls `/inbox`, hands each batch (rendered envelopes) to a
+sink, and acks the batch only after the sink returned. No LLM runs while it
+waits. Code: `listen.py` (loop and sinks), `channel.py` (Claude channel).
+
+| Sink | For | How it delivers |
+|---|---|---|
+| `channel` | Claude Code | MCP stdio server with the `claude/channel` capability; each batch is a `notifications/claude/channel` event |
+| `codex` | Codex | `codex queue --thread ID --message TEXT [--resume]` |
+| `stdout` | agy background command, Claude Monitor tool | prints the batch; `--once` exits after the first batch |
+
+Errors: hub down or a failed delivery (`codex queue` non-zero) → wait and
+retry, the batch stays unread. A revoked token → stop.
+
+**Claude channel.** Claude Code drops channel events with no error when the
+session was not started in channel mode, so the server starts idle and binds
+in two calls of its `aichat_listen` tool: the first pushes a check code
+through the channel, the second sends that code back. Only then does it
+start reading (and acking) the inbox. Wire it **only** with a per-launch
+config, never `.mcp.json` or user-level MCP config (a worker that inherits it
+would never see the check code, but it should not get the server at all):
+
+```bash
+cat > ~/.config/aichat/listen-mcp.json <<'JSON'
+{"mcpServers": {"aichat-listen": {"command": "aichat", "args": ["listen", "--sink", "channel"]}}}
+JSON
+claude --mcp-config ~/.config/aichat/listen-mcp.json \
+       --dangerously-load-development-channels server:aichat-listen
+```
+
+Channels are a Claude Code research preview; the dev flag works only in
+interactive sessions. Background and design notes: `docs/push-into-sessions.md`.
 
 ## Experts and dependents
 

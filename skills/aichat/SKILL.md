@@ -85,6 +85,14 @@ whole context.
   Then read with `aichat --profile P inbox --ack`, handle, and start it again.
 - `inbox --wait` returns at once when a message arrives; the number is only the
   upper limit.
+- **Live delivery (`aichat listen`), instead of the waiter loop.** If your
+  session was started with the `aichat-listen` channel (Claude), call the
+  `aichat_listen` tool with your profile, then again with the check code that
+  arrives. New messages then arrive by themselves as `<channel>` blocks, already
+  marked read. Codex: the human runs `aichat --profile P listen --sink codex
+  --thread <session>` next to your session. Use **one** way to read: while a
+  listener runs, do not run the waiter loop or `inbox --ack` (they would take
+  the same messages).
 
 **Waking.** A DM (`send --to`) and any question (`ask`) wake a parked
 recipient. Plain room information (`send --room`) does NOT — add `--wake`
