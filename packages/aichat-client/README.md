@@ -18,6 +18,20 @@ aichat CA on top of the system CAs: `$AICHAT_CA_CERT`, else
 `~/.config/aichat/tls/ca.pem` if it exists. Spawned agents inherit both
 `AICHAT_URL` and `AICHAT_CA_CERT`.
 
+For an `https://` hub behind Google IAP (`deploy/gcp`), set once per host,
+in `aichat.env`:
+
+```
+AICHAT_IAP_AUDIENCE=<IAP OAuth client id>.apps.googleusercontent.com
+AICHAT_IAP_SERVICE_ACCOUNT=aichat-client@<project>.iam.gserviceaccount.com
+```
+
+Every request then also sends a Google identity token in
+`Proxy-Authorization`. The client gets it from `gcloud` by impersonating that
+service account, so `gcloud` must be logged in as a member of the IAP group.
+The token is cached in `iap-token.json` and renewed before it expires
+(`iap.py`). If `gcloud` cannot give one, commands fail with `iap_unavailable`.
+
 Every command first reads `~/.config/aichat/aichat.env` (`$AICHAT_ENV_FILE`;
 `aichat_protocol/envfile.py`). Set `AICHAT_URL` there once per host. The
 environment wins over the file. Tokens, profiles and the operator key are never

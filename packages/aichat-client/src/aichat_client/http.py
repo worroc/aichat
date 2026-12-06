@@ -5,6 +5,9 @@ key is reused on transport retries, so a retry never posts twice.
 
 For an https:// hub with a self-signed certificate, the client trusts the
 aichat CA (``profile.ca_cert_path``) on top of the system CAs.
+
+For an https:// hub behind Google IAP, every request also carries a Google
+identity token (``iap.py``), when the host turns that on.
 """
 
 import ssl
@@ -16,6 +19,7 @@ from typing import Any
 import httpx
 from aichat_protocol import MACHINE_HEADER, PROTOCOL_HEADER, PROTOCOL_VERSION
 
+from .iap import IapAuth, IapError, config_for
 from .machine import machine_id
 from .profile import ca_cert_path
 
@@ -40,7 +44,11 @@ class HubClient:
             headers["Authorization"] = f"Bearer {token}"
         if operator_key:
             headers["X-Operator-Key"] = operator_key
-        self._http = httpx.Client(base_url=url.rstrip("/"), headers=headers, timeout=30.0, verify=_verify(url))
+        iap = config_for(url)
+        self._http = httpx.Client(
+            base_url=url.rstrip("/"), headers=headers, timeout=30.0, verify=_verify(url),
+            auth=IapAuth(iap) if iap else None,
+        )
 
     def close(self) -> None:
         self._http.close()
@@ -68,6 +76,8 @@ class HubClient:
                     method, path, json=json, content=content, params=clean, headers=headers,
                     timeout=timeout or self._http.timeout,
                 )
+            except IapError as exc:
+                raise HubError(0, "iap_unavailable", str(exc)) from None
             except httpx.TransportError:
                 if attempt == RETRIES - 1:
                     raise
@@ -111,11 +121,14 @@ class HubClient:
     def stream(self, path: str, **params: Any) -> Iterator[tuple[str, str]]:
         """Yield (event, data) pairs from a server-sent-events endpoint."""
         clean = {k: v for k, v in params.items() if v is not None}
-        with self._http.stream("GET", path, params=clean, timeout=None) as resp:
-            if resp.status_code != 200:
-                resp.read()
-                _decode(resp)
-            yield from _parse_sse(resp.iter_lines())
+        try:
+            with self._http.stream("GET", path, params=clean, timeout=None) as resp:
+                if resp.status_code != 200:
+                    resp.read()
+                    _decode(resp)
+                yield from _parse_sse(resp.iter_lines())
+        except IapError as exc:
+            raise HubError(0, "iap_unavailable", str(exc)) from None
 
 
 def _verify(url: str) -> ssl.SSLContext | bool:
