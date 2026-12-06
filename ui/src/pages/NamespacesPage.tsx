@@ -5,6 +5,7 @@ import { CopyRefButton } from "../components/CopyRefButton";
 import { CreateNamespaceDialog } from "../components/CreateNamespaceDialog";
 import { namespaceLabel } from "../components/NamespaceLabels";
 import { TagEditor } from "../components/TagEditor";
+import { WordSearch } from "../components/WordSearch";
 import { useLive } from "../lib/live";
 import { href } from "../lib/router";
 import { relativeTime } from "../lib/time";
@@ -104,7 +105,9 @@ function NamespaceRow({
       </tr>
       {open && (
         <tr className="ns-details">
-          <td></td>
+          <td>
+            <WordSearch handle={ns.handle} />
+          </td>
           <td colSpan={6}>
             <div className="ns-desc-full">{ns.description || <span className="muted">(no description)</span>}</div>
             <div className="row wrap">

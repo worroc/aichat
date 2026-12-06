@@ -983,3 +983,20 @@ button.icon-button.copy:hover:not(:disabled) {
 button.icon-button.copy.done {
   color: var(--ok);
 }
+.word-search {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding-left: 0.3rem;
+}
+.word-search-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: var(--muted);
+  font-size: 0.85em;
+  text-decoration: none;
+}
+.word-search-link:hover {
+  color: var(--accent);
+}
