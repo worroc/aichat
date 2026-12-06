@@ -5,3 +5,6 @@ __pycache__/
 .hypothesis/
 ui/node_modules/
 ui/dist/
+
+# GCP install settings (project names, secrets)
+deploy/gcp/config.env
