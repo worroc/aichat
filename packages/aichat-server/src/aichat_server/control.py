@@ -35,6 +35,7 @@ settings (environment variables):
   AICHAT_UI_HOST, AICHAT_UI_PORT  where the UI listens (127.0.0.1, 5173)
   AICHAT_URL                      the hub the UI talks to (http://127.0.0.1:8765)
   AICHAT_UI_DIR                   the ui/ folder of the aichat repo (found next to this package)
+  AICHAT_STATIC_DIR               a built UI (ui/dist) the hub serves at / (none: API only)
   AICHAT_UI_PID_FILE              UI pid file (~/.config/aichat/aichat-server-ui-{port}.pid)
   AICHAT_ENV_FILE                 settings file read first (~/.config/aichat/aichat.env); env wins
   AICHAT_LOG_DIR                  log folder (/var/log/aichat); files: <name>-<port>.log

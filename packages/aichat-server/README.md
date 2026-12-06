@@ -38,6 +38,11 @@ another way.
 The pid is kept in `~/.config/aichat/<name>-<port>.pid` (`AICHAT_PID_FILE`,
 `AICHAT_UI_PID_FILE`). See `aichat-server --help` for all settings.
 
+Without Vite, the hub can serve a built UI itself: set `AICHAT_STATIC_DIR`
+to a `ui/dist` folder (`npm run build`). The UI is then at `/` of the hub, on
+the same origin as the API, so no proxy and no CORS are needed. API routes
+always win over files. A GCP install uses this (`deploy/gcp/`).
+
 The operator key comes from `AICHAT_OPERATOR_KEY`, else from
 `AICHAT_OPERATOR_KEY_FILE` (`~/.config/aichat/operator_key`). If neither
 exists, a random key is generated and logged.

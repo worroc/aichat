@@ -10,6 +10,7 @@ from pathlib import Path
 import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from . import lifecycle, tls
 from .api import errors
@@ -80,7 +81,18 @@ def create_app(
     async def health() -> dict:
         return {"ok": True}
 
+    _mount_static(app, settings.static_dir)
     return app
+
+
+def _mount_static(app: FastAPI, folder: str) -> None:
+    """Serve a built UI (``ui/dist``) at ``/``. Mounted last, so API routes win."""
+    if not folder:
+        return
+    path = Path(folder).expanduser()
+    if not (path / "index.html").is_file():
+        raise lifecycle.LifecycleError(f"AICHAT_STATIC_DIR {path} has no index.html")
+    app.mount("/", StaticFiles(directory=path, html=True), name="ui")
 
 
 GRACEFUL_SHUTDOWN = 5  # seconds open requests (long-polls, SSE) get before they are closed

@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     db_path: str = ""  # default aichat.db, or aichat-dev.db in dev mode
     tls_cert: str = ""  # HTTPS when both are set; made by `aichat-server cert`
     tls_key: str = ""
+    static_dir: str = ""  # a built UI (ui/dist) the hub serves at /; empty = API only
 
     max_text_bytes: int = 32 * 1024
     max_attach_bytes: int = 10 * 1024 * 1024  # one file sent with `aichat send --attach`
