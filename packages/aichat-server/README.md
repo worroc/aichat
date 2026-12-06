@@ -130,7 +130,7 @@ service/    all chat rules
   reading.py    new messages + cursor/ack, inbox, history, threads
   ops.py        operator views, namespace edit (PATCH), event streams
   namespaces.py namespace lookup by id or handle; tag/description checks; handle backfill
-  handles.py    word lists and the adjective-animal handle generator
+  handles.py    word lists and the adjective-noun handle generator (animals and things)
   operators.py  who holds an operator key (main or a person); add/list/remove personal keys
   waits.py      long-poll loop with per-reader limits
 store/      Protocol interfaces (base.py) + backends: memory.py, sqlite.py
@@ -266,7 +266,7 @@ All POSTs that create something accept `Idempotency-Key`.
 ## Security model
 - Only token hashes are stored. The principal `(ns, name, role, kind)` comes
   only from the token.
-- A namespace has a **handle** (`blue-raccoon`: adjective-animal from built-in
+- A namespace has a **handle** (`blue-raccoon`, `rusty-gear`: adjective-noun from built-in
   word lists in `service/handles.py`; `-2`, `-3`, ... on a clash). The hub picks
   it at create time; it is unique per hub and never changes. Namespaces made
   before handles existed get one at hub start (`OpsService.assign_missing_handles`).

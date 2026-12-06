@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from aichat_server.config import Settings
 from aichat_server.domain import Namespace
 from aichat_server.main import create_app
-from aichat_server.service.handles import ADJECTIVES, ANIMALS, new_handle
+from aichat_server.service.handles import ADJECTIVES, ANIMALS, NOUNS, THINGS, new_handle
 from aichat_server.store.sqlite import SqliteStore
 from conftest import OP_KEY, code_of
 from fastapi.testclient import TestClient
@@ -23,13 +23,13 @@ def _first(words):
 
 
 def test_word_lists_are_plain_and_unique():
-    for words in (ADJECTIVES, ANIMALS):
+    for words in (ADJECTIVES, ANIMALS, THINGS, NOUNS):
         assert len(words) == len(set(words)) >= 100
         assert all(re.fullmatch(r"[a-z]+", w) for w in words)
 
 
 def test_new_handle_appends_a_number_on_a_clash():
-    base = f"{ADJECTIVES[0]}-{ANIMALS[0]}"
+    base = f"{ADJECTIVES[0]}-{NOUNS[0]}"
     assert new_handle(set(), _first) == base
     assert new_handle({base}, _first) == base + "-2"
     assert new_handle({base, base + "-2"}, _first) == base + "-3"
