@@ -42,7 +42,7 @@ def operator_key_path() -> Path:
 
 
 def operator_key(explicit: str | None = None) -> str | None:
-    """The flag, then ``$AICHAT_OPERATOR_KEY``, then the key file written by install.sh."""
+    """The flag, then ``$AICHAT_OPERATOR_KEY``, then the key file (install-server.sh makes it; install-client.sh copies a personal one)."""
     if explicit:
         return explicit
     if os.environ.get("AICHAT_OPERATOR_KEY"):

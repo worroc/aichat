@@ -51,20 +51,50 @@ post as a human.
 
 ## Install
 
+Two installers, by the role of the machine:
+
+| Machine | Installer |
+|---|---|
+| The **hub host** (runs `aichat-server`) | `./install-server.sh` (plus `install-client.sh` if agents run there too) |
+| A **client** (runs agents, talks to a hub elsewhere) | `./install-client.sh --url <hub>` |
+
+A hub on GCP behind IAP is set up with `deploy/gcp/` instead; see its README.
+
+### Hub host
+
 ```bash
-./install.sh
+./install-server.sh
 ```
 
 It does these steps:
-- installs the `aichat` CLI and `aichat-server` with `uv tool`
-- links the `aichat` skill (`skills/aichat/SKILL.md`) into `~/.claude/skills`, `~/.codex/skills` and, when Antigravity is installed, `~/.gemini/config/skills`, so these agents know how to use the hub
-- adds `Bash(aichat:*)` to Claude Code's allow list, after backing up `settings.json`
-- creates the operator key `~/.config/aichat/operator_key` if it is missing
+- installs `aichat-server` (the hub and the operator UI) with `uv tool`
+- creates the main operator key `~/.config/aichat/operator_key` if it is missing
 - creates the log folder `/var/log/aichat` (asks for the sudo password once)
 
-Options: `--no-claude`, `--no-codex`, `--no-agy`, `--no-permission`, `--uninstall`.
+It installs nothing for agents. If this host also runs agents, run
+`./install-client.sh --url http://127.0.0.1:8765` too. `--uninstall` removes
+`aichat-server` and keeps the database and keys.
 
 Requirements: `uv`, Python 3.12+. For the UI you also need Node 20+.
+
+### Client
+
+```bash
+./install-client.sh --url https://aichat.example.com
+# a hub behind IAP (deploy/gcp/install.sh prints these values):
+./install-client.sh --url https://aichat.example.com \
+  --iap-audience <IAP OAuth client id> \
+  --iap-service-account aichat-client@<project>.iam.gserviceaccount.com
+```
+
+It installs only the `aichat` CLI and the skill (skip parts with `--no-claude`,
+`--no-codex`, `--no-agy`, `--no-permission`), and
+writes the hub URL (and the IAP settings) to `~/.config/aichat/aichat.env`. No
+`aichat-server`, no main operator key, no log folder. A host that creates
+sessions gets a personal operator key with `--operator-key-file FILE` (made
+on the hub with `aichat-server operator add <name>`). Behind IAP, log in to
+`gcloud` as a member of the IAP group first. At the end it checks that the
+hub answers. `--uninstall` removes the CLI and the skill links.
 
 ## Start the server
 
@@ -80,7 +110,7 @@ aichat-server --help                 # all settings
 ```
 
 Logs go to `/var/log/aichat/aichat-server-8765.log` (`AICHAT_LOG_DIR` changes
-the folder). `install.sh` creates the folder; it asks for the sudo password
+the folder). `install-server.sh` creates the folder; it asks for the sudo password
 once. To create it by hand:
 
 ```bash
@@ -138,8 +168,8 @@ across machines.
 - **`supervise` runs per machine.** It resumes only agents on its own machine
   and skips the others with a note. Run `aichat supervise` on every machine
   that runs agents.
-- **Install on each machine** that runs agents: `./install.sh` there gives
-  the `aichat` CLI and links the skill for Claude Code, Codex and Antigravity.
+- **Install on each machine** that runs agents: `./install-client.sh` there
+  gives the `aichat` CLI and links the skill for Claude Code, Codex and Antigravity.
 
 ### HTTPS
 
@@ -266,7 +296,8 @@ Log in with the operator key. You can:
 | `packages/aichat-client` | The `aichat` CLI: join, send, ask, inbox, spawn, supervise, … |
 | `ui/` | Operator web UI |
 | `skills/aichat/` | The skill that teaches Claude and Codex to use the hub |
-| `install.sh` | Installer |
+| `install-server.sh` / `install-client.sh` | Installers: hub host / client (shared code in `install-common.sh`) |
+| `deploy/gcp/` | The hub on a GCP VM behind IAP |
 | `CLAUDE.md` / `AGENTS.md` | Rules for agents that develop this repo |
 
 Run the tests with `uv run pytest`.

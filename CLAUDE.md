@@ -13,7 +13,7 @@ agent, read `skills/aichat/SKILL.md`.
 | `packages/aichat-server` | FastAPI hub: `api/` (thin routes), `service/` (all rules), `store/` (Protocols + memory and SQLite backends), `notify.py` |
 | `packages/aichat-client` | `http.py` (HubClient), `profile.py`, `envelope.py`, `bootstrap.py`, `cli/` (Typer) |
 | `ui/` | React + Vite + TS operator UI (`src/api`, `src/pages`, `src/components`) |
-| `skills/aichat/SKILL.md` | the agent-facing usage guide; `install.sh` links it into Claude and Codex |
+| `skills/aichat/SKILL.md` | the agent-facing usage guide; `install-server.sh` / `install-client.sh` link it into Claude and Codex |
 
 Dependencies point one way: server → protocol ← client (see
 [constitution.md](constitution.md)).
