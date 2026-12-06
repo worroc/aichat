@@ -20,6 +20,7 @@ const REFRESH_TYPES = new Set([
   "alert",
   "namespace_created",
   "namespace_deleted",
+  "namespace_updated",
   "contact_added",
   "contact_removed",
 ]);

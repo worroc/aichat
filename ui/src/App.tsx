@@ -4,10 +4,11 @@ import { EventLog } from "./components/EventLog";
 import { Toasts } from "./components/Toasts";
 import { LiveProvider } from "./lib/live";
 import { getHumanName, setHumanName } from "./lib/human";
-import { useRoute } from "./lib/router";
+import { href, useRoute } from "./lib/router";
 import { Login } from "./pages/Login";
 import { NamespaceLayout } from "./pages/NamespaceLayout";
 import { NamespacesPage } from "./pages/NamespacesPage";
+import { OperatorsPage } from "./pages/OperatorsPage";
 
 export function App() {
   const [key, setKey] = useState<string | null>(() => getOperatorKey());
@@ -41,16 +42,17 @@ export function App() {
             aichat operator
           </a>
           <span className="grow" />
+          <a href={href({ page: "operators" })} className="topbar-link">
+            operators
+          </a>
           <button className="link" onClick={logout}>
             sign out
           </button>
         </header>
         <Toasts />
-        {route.page === "namespaces" ? (
+        {route.page === "namespaces" || route.page === "operators" ? (
           <div className="ns-layout no-sidebar">
-            <main className="content">
-              <NamespacesPage />
-            </main>
+            <main className="content">{route.page === "operators" ? <OperatorsPage /> : <NamespacesPage />}</main>
             <EventLog />
           </div>
         ) : (

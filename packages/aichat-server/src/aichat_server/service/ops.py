@@ -2,13 +2,14 @@
 
 from aichat_protocol import models as wire
 
-from ..domain import ChannelKind, Event, Identity, MessageFilter, MsgKind, Role, State, not_found
+from ..domain import ChannelKind, Event, Identity, MessageFilter, MsgKind, Namespace, Role, State
 from ..notify import OPS_TOPIC, events_topic, reader_topic
 from ..security import Principal
 from .access import label
 from .common import CommonRoom
 from .context import Ctx
-from .present import Presenter, ops_identity_out
+from .namespaces import assign_missing_handles, resolve, updated
+from .present import NamespaceCounts, Presenter, namespace_out, ops_identity_out
 
 WAKE_EVENT = "wake_needed"
 
@@ -24,41 +25,54 @@ class OpsService:
         self.presenter = presenter
         self.common = common
 
-    async def _ns(self, ns_id: str) -> str:
-        if await self.store.namespaces.get(ns_id) is None:
-            raise not_found("namespace")
-        return ns_id
+    async def _ns(self, ns_ref: str) -> str:
+        """The id of the namespace with this id or handle."""
+        return (await resolve(self.store, ns_ref)).id
 
     async def namespaces(self) -> list[wire.NamespaceOut]:
-        out: list[wire.NamespaceOut] = []
-        for ns in await self.store.namespaces.list():
-            count, _ = await self.store.messages.usage(ns.id)
-            identities = await self.store.identities.list(ns.id)
-            agents = _agents(identities)
-            out.append(
-                wire.NamespaceOut(
-                    id=ns.id,
-                    title=ns.title,
-                    created_at=ns.created_at,
-                    identities=len(identities),
-                    agents=len(agents),
-                    active_agents=sum(1 for i in agents if i.state is State.ACTIVE),
-                    rooms=len(await self.store.channels.list(ns.id, ChannelKind.ROOM)),
-                    messages=count,
-                )
-            )
-        return out
+        return [await self._namespace_out(ns) for ns in await self.store.namespaces.list()]
 
-    async def delete_namespace(self, ns_id: str) -> None:
-        """Remove the namespace with all its agents, rooms, messages and tokens."""
-        namespace = await self.store.namespaces.get(ns_id)
-        if namespace is None:
-            raise not_found("namespace")
+    async def namespace(self, ns_ref: str) -> wire.NamespaceOut:
+        return await self._namespace_out(await resolve(self.store, ns_ref))
+
+    async def _namespace_out(self, ns: Namespace) -> wire.NamespaceOut:
+        count, _ = await self.store.messages.usage(ns.id)
+        identities = await self.store.identities.list(ns.id)
+        agents = _agents(identities)
+        counts = NamespaceCounts(
+            identities=len(identities),
+            agents=len(agents),
+            active_agents=sum(1 for i in agents if i.state is State.ACTIVE),
+            rooms=len(await self.store.channels.list(ns.id, ChannelKind.ROOM)),
+            messages=count,
+        )
+        return namespace_out(ns, counts)
+
+    async def update_namespace(
+        self, ns_ref: str, req: wire.UpdateNamespaceRequest
+    ) -> wire.NamespaceOut:
+        """Change title, tags or description; validate everything, then write once."""
+        async with self.store.tx():
+            changed = updated(await resolve(self.store, ns_ref), req)
+            await self.store.namespaces.replace(changed)
+        await self.ctx.audit(changed.id, "operator", "namespace.update", changed.handle)
+        await self.ctx.emit(changed.id, "namespace_updated", {"ns": changed.id, "handle": changed.handle})
+        return await self._namespace_out(changed)
+
+    async def assign_missing_handles(self) -> list[str]:
+        """Give old namespaces a handle (run at hub start). Returns the new handles."""
+        return [n.handle for n in await assign_missing_handles(self.store)]
+
+    async def delete_namespace(self, ns_ref: str) -> str:
+        """Remove the namespace with all its agents, rooms, messages and tokens. Returns its id."""
+        namespace = await resolve(self.store, ns_ref)
+        ns_id = namespace.id
         names = {i.name for i in await self.store.identities.list(ns_id)}
         async with self.store.tx():
             await self.store.delete_namespace(ns_id)
         await self.ctx.emit(None, "namespace_deleted", {"ns": ns_id, "title": namespace.title})
         await self._wake_deleted(ns_id, names)
+        return ns_id
 
     async def _wake_deleted(self, ns_id: str, names: set[str]) -> None:
         """Running waits re-probe at once and fail auth instead of idling to timeout."""

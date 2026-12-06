@@ -58,7 +58,7 @@ def ns_create(
     )
     emit(
         opts(ctx), result,
-        f"namespace {result['ns_id']}  {result['title'] or '-'}\nroot agent {result['admin_name']} join code: {result['join_code']}",
+        f"namespace {result.get('handle', '')} ({result['ns_id']})  {result['title'] or '-'}\nroot agent {result['admin_name']} join code: {result['join_code']}",
     )
 
 
@@ -67,18 +67,24 @@ def ns_create(
 def ns_list(ctx: typer.Context, operator_key: OperatorKey = None) -> None:
     """List namespaces."""
     result = _operator(ctx, operator_key).get("/ops/namespaces")
-    rows = [
-        f"{n['id']}  {n['title'] or '-'}  agents={n['identities']} rooms={n['rooms']} msgs={n['messages']}"
-        for n in result
-    ]
-    emit(opts(ctx), result, "\n".join(rows) or "(none)")
+    emit(opts(ctx), result, "\n".join(_ns_row(n) for n in result) or "(none)")
+
+
+def _ns_row(n: dict) -> str:
+    tags = " ".join(f"[{t}]" for t in n.get("tags", []))
+    head = f"{n.get('handle') or '-'}  {n['title'] or '-'}  {tags}".rstrip()
+    counts = f"agents={n['identities']} rooms={n['rooms']} msgs={n['messages']}"
+    lines = [head, f"    id={n['id']}  {counts}"]
+    if n.get("description"):
+        lines.append(f"    {n['description']}")
+    return "\n".join(lines)
 
 
 @ops_app.command("ns-delete")
 @guarded
 def ns_delete(
     ctx: typer.Context,
-    ns_id: Annotated[str, typer.Argument(help="namespace id (see ns-list)")],
+    ns_id: Annotated[str, typer.Argument(help="namespace id or handle (see ns-list)")],
     yes: Annotated[bool, typer.Option("--yes", "-y", help="do not ask for confirmation")] = False,
     operator_key: OperatorKey = None,
 ) -> None:
@@ -86,7 +92,7 @@ def ns_delete(
     if not yes:
         typer.confirm(f"delete namespace {ns_id} and all its data?", abort=True)
     result = _operator(ctx, operator_key).delete(f"/ops/namespaces/{ns_id}")
-    emit(opts(ctx), result, f"deleted namespace {ns_id}")
+    emit(opts(ctx), result, f"deleted namespace {result['deleted']}")
 
 
 reader.register(app)

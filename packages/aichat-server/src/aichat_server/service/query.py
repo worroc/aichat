@@ -10,10 +10,11 @@ from datetime import datetime
 from aichat_protocol import models as wire
 from aichat_protocol.names import normalize
 
-from ..domain import Channel, ChannelKind, Identity, MessageFilter, not_found
+from ..domain import Channel, ChannelKind, Identity, MessageFilter
 from ..security import Principal
 from .access import Access
 from .context import Ctx
+from .namespaces import resolve
 from .present import agent_out, ops_identity_out, room_info_out
 
 
@@ -98,9 +99,7 @@ class QueryService:
     async def _namespaces(self, ns_id: str | None) -> list[str]:
         if ns_id is None:
             return [n.id for n in await self.store.namespaces.list()]
-        if await self.store.namespaces.get(ns_id) is None:
-            raise not_found("namespace")
-        return [ns_id]
+        return [(await resolve(self.store, ns_id)).id]
 
     # --- shared -------------------------------------------------------------------------
 

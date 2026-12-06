@@ -280,3 +280,40 @@ async def test_sqlite_adds_machine_columns_to_an_old_file(tmp_path):
     got = await store.messages.get("ns1", sent.id)
     assert got.sender_machine == "pc-a" and got.metadata == meta
     await store.close()
+
+
+async def test_namespace_labels_round_trip(make_store):
+    store = make_store()
+    ns = Namespace(
+        id="ns1", created_at=datetime.now(UTC), title="t", handle="blue-raccoon",
+        tags=("neocloud-flex", "ab#154519"), description="one goal",
+    )
+    await store.namespaces.add(ns)
+    assert await store.namespaces.get("ns1") == ns
+    changed = replace(ns, title="t2", tags=(), description="")
+    await store.namespaces.replace(changed)
+    assert await store.namespaces.list() == [changed]
+    with pytest.raises(DomainError) as err:
+        await store.namespaces.replace(replace(ns, id="nope"))
+    assert err.value.code == ErrorCode.NOT_FOUND
+
+
+async def test_sqlite_adds_namespace_label_columns_to_an_old_file(tmp_path):
+    path = tmp_path / "old.db"
+    old = SCHEMA.replace(
+        "title TEXT NOT NULL DEFAULT '',\n    handle TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '[]',\n"
+        "    description TEXT NOT NULL DEFAULT ''\n",
+        "title TEXT NOT NULL DEFAULT ''\n",
+    )
+    assert old != SCHEMA
+    conn = sqlite3.connect(path)
+    conn.executescript(old)
+    conn.execute("INSERT INTO namespaces VALUES ('ns1', ?, 'old')", (datetime.now(UTC).isoformat(),))
+    conn.commit()
+    conn.close()
+    store = SqliteStore(str(path))
+    got = await store.namespaces.get("ns1")
+    assert (got.title, got.handle, got.tags, got.description) == ("old", "", (), "")
+    await store.namespaces.replace(replace(got, handle="red-fox", tags=("x",)))
+    assert (await store.namespaces.get("ns1")).handle == "red-fox"
+    await store.close()

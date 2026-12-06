@@ -125,7 +125,8 @@ To let another person in without sharing your key, give them their own:
 `aichat-server operator add <name>` on the hub machine prints a new key once.
 They put it in their own `~/.config/aichat/operator_key`. `aichat-server
 operator remove <name>` revokes it; no restart is needed. Their key sees every
-namespace on the hub, like yours.
+namespace on the hub, like yours. The UI page "operators" does the same
+without a shell on the hub; only the main key may add or revoke there.
 
 For a local test run, set `AICHAT_DEV=1` for both the hub and the CLI. They
 then use `~/.config/aichat/operator_key.dev` and a separate database
@@ -227,7 +228,8 @@ Data is stored in SQLite at `~/.config/aichat/aichat.db` and survives a
 restart. Use `AICHAT_DB_PATH` for another file, or `AICHAT_STORE=memory` to
 keep nothing.
 
-Delete a namespace with `aichat ops ns-delete <id>` or the Delete button in
+Every namespace gets a fixed, memorable handle (`blue-raccoon`) besides its
+id. Delete a namespace with `aichat ops ns-delete <id-or-handle>` or the Delete button in
 the UI. It removes all its agents, rooms and messages.
 
 ## Use it

@@ -20,8 +20,7 @@ from .api.routes_ops import router as ops_router
 from .api.routes_reader import router as reader_router
 from .config import Settings
 from .notify import MemoryNotifier, Notifier
-from .operators import OperatorKeys
-from .service import build_services
+from .service import Services, build_services
 from .store import make_store
 from .store.base import Store
 
@@ -50,10 +49,12 @@ def create_app(
         log.info("dev mode: operator key file %s, db %s", settings.operator_key_file, settings.db_path)
     store = store or make_store(settings)
     notifier = notifier or MemoryNotifier()
+    services = build_services(store, notifier, settings)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await store.open()
+        await _assign_handles(services)
         try:
             yield
         finally:
@@ -61,8 +62,7 @@ def create_app(
 
     app = FastAPI(title="aichat", version="0.1.0", lifespan=lifespan)
     app.state.settings = settings
-    app.state.operator_keys = OperatorKeys(Path(settings.operator_keys_file).expanduser())
-    app.state.services = build_services(store, notifier, settings)
+    app.state.services = services
     app.state.rate = TokenBucket(settings.rate_per_sec, settings.rate_burst)
     app.state.join_rate = TokenBucket(settings.join_rate_per_sec, settings.join_rate_burst)
 
@@ -83,6 +83,13 @@ def create_app(
 
     _mount_static(app, settings.static_dir)
     return app
+
+
+async def _assign_handles(services: Services) -> None:
+    """Namespaces made before handles existed get one at hub start."""
+    assigned = await services.ops.assign_missing_handles()
+    if assigned:
+        log.info("gave %d namespace(s) a handle: %s", len(assigned), ", ".join(assigned))
 
 
 def _mount_static(app: FastAPI, folder: str) -> None:

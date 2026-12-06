@@ -1,6 +1,7 @@
 """`aichat session`: start a titled chat and join it as its admin. `aichat profile`: saved logins."""
 
 import re
+from dataclasses import replace
 from typing import Annotated
 
 import httpx
@@ -39,8 +40,18 @@ def _titled(ops: HubClient, title: str) -> list[dict]:
     return [n for n in ops.get("/ops/namespaces") if n["title"] == title]
 
 
-def _create(o: Options, ops: HubClient, title: str, name: str, provider: str, profile_name: str) -> Profile:
-    created = ops.post("/ops/namespaces", {"title": title, "admin_name": name, "provider": provider})
+TagOpt = Annotated[
+    list[str] | None,
+    typer.Option("--tag", help="label, repeat it: a project (neocloud-flex), a kind (design), a ticket (ab#154519)"),
+]
+DescriptionOpt = Annotated[
+    str | None, typer.Option("--description", help="one sentence: the goal of the session")
+]
+
+
+def _create(o: Options, ops: HubClient, title: str, name: str, provider: str, profile_name: str, labels: dict) -> Profile:
+    body = {"title": title, "admin_name": name, "provider": provider, **labels}
+    created = ops.post("/ops/namespaces", body)
     url = o.credentials().url
     joined = HubClient(url).join(created["join_code"])
     profile = Profile(name=profile_name, url=url, token=joined["token"], title=title)
@@ -71,10 +82,14 @@ def start(
         str, typer.Option("--name", help="your chat name in the session; you become its admin")
     ] = "main",
     provider: Annotated[str, typer.Option("--provider", help="claude | codex | agy | ...")] = "unknown",
+    tag: TagOpt = None,
+    description: DescriptionOpt = None,
 ) -> None:
     """Create the session and join it as admin; if it already runs for this profile, reuse it.
 
     The profile is named after the title, unless you pass the global --profile.
+    Tags and description are seen only by humans in the UI. Reusing a session
+    does not change them: use `aichat session edit`.
     """
     o = opts(ctx)
     title = title.strip()
@@ -91,9 +106,56 @@ def start(
     if _titled(ops, title):
         fail(
             f'a session titled "{title}" exists, but profile {profile_name!r} cannot log in to it. '
-            "Pick another title, or delete it: aichat ops ns-list / aichat ops ns-delete ID"
+            "Pick another title, or delete it: aichat ops ns-list / aichat ops ns-delete HANDLE"
         )
-    _report(o, _create(o, ops, title, name, provider, profile_name), reused=False)
+    labels = {"tags": tag or [], "description": description or ""}
+    _report(o, _create(o, ops, title, name, provider, profile_name, labels), reused=False)
+
+
+@session_app.command("edit")
+@guarded
+def edit(
+    ctx: typer.Context,
+    title: Annotated[str | None, typer.Option("--title", help="new session title")] = None,
+    tag: TagOpt = None,
+    clear_tags: Annotated[bool, typer.Option("--clear-tags", help="remove all tags")] = False,
+    description: DescriptionOpt = None,
+) -> None:
+    """Change the title, tags or description of this profile's session (needs the operator key).
+
+    --tag replaces all tags. Fields you leave out stay as they are. The handle never changes.
+    """
+    o = opts(ctx)
+    changes = _changes(title, tag, clear_tags, description)
+    if not changes:
+        fail("nothing to change: pass --title, --tag, --clear-tags or --description")
+    ns_id = o.client().get("/me")["ns"]
+    updated = operator_client(o).patch(f"/ops/namespaces/{ns_id}", changes)
+    _remember_title(o, updated["title"])
+    emit(o, updated, _describe(updated))
+
+
+def _changes(title: str | None, tags: list[str] | None, clear_tags: bool, description: str | None) -> dict:
+    changes: dict = {}
+    if title is not None:
+        changes["title"] = title.strip()
+    if tags or clear_tags:
+        changes["tags"] = tags or []
+    if description is not None:
+        changes["description"] = description
+    return changes
+
+
+def _remember_title(o: Options, title: str) -> None:
+    """Keep the saved profile's title in step, so `session start` keeps matching it."""
+    profile = load_profile(o.profile) if o.profile else None
+    if profile is not None and profile.title != title:
+        save_profile(replace(profile, title=title))
+
+
+def _describe(ns: dict) -> str:
+    tags = " ".join(f"[{t}]" for t in ns["tags"]) or "-"
+    return f"{ns['handle']} — {ns['title'] or '-'}\n  tags: {tags}\n  {ns['description'] or '(no description)'}"
 
 
 def _status(profile: Profile) -> tuple[str, str]:

@@ -32,6 +32,19 @@ Every error has this shape:
 | 5 | forbidden / depth exceeded / `file_ref_unreachable` |
 | 6 | auth |
 
+## Namespaces (operator API only)
+
+- `NamespaceOut.handle`: a memorable name like `blue-raccoon`, unique per hub,
+  set by the hub and never changed. Operator routes accept it wherever they
+  take a namespace id.
+- `NamespaceOut.tags` / `.description`, `CreateNamespaceRequest.tags` /
+  `.description`: labels for humans. Limits: `NS_MAX_TAGS`, `NS_TAG_MAX`,
+  `NS_TAG_PATTERN` (after trim and lowercase), `NS_DESCRIPTION_MAX`.
+  `CreateNamespaceRequest.admin_description` is the admin agent's own
+  description (agents can see that one).
+- `UpdateNamespaceRequest` (PATCH): `None` keeps a field, `[]` / `""` clears it.
+- Title, tags and description are never sent to agents.
+
 ## Machines and refs
 
 - `IdentityOut.machine`, `MessageOut.sender_machine`, `Recipient.machine`: the

@@ -14,7 +14,7 @@ from fastapi import Depends, Header, Request, Response
 from pydantic import BaseModel
 
 from ..domain import Blob, DomainError, IdempotencyRecord, forbidden, unauthorized
-from ..security import Principal, operator_key_ok
+from ..security import Operator, Principal
 from ..service import Services
 from ..service.context import now
 
@@ -78,16 +78,15 @@ AdminDep = Annotated[Principal, Depends(get_admin)]
 
 
 async def require_operator(
-    request: Request,
+    services: ServicesDep,
     x_operator_key: Annotated[str | None, Header()] = None,
-) -> None:
-    if operator_key_ok(x_operator_key, request.app.state.settings.operator_key):
-        return
-    if request.app.state.operator_keys.name_for(x_operator_key) is None:
-        raise unauthorized("operator key required")
+) -> Operator:
+    return services.operators.authenticate(x_operator_key)
 
 
 OperatorDep = Depends(require_operator)
+# The same check as a route parameter, for routes that need to know who called.
+OperatorCaller = Annotated[Operator, OperatorDep]
 
 
 def join_limit(request: Request) -> None:

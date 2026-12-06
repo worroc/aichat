@@ -59,8 +59,20 @@ aichat-server operator remove bob   # revokes it at once
 The keys live in `AICHAT_OPERATOR_KEYS_FILE` (`~/.config/aichat/operator_keys`,
 `operator_keys.dev` in dev mode), one `<name> <sha256>` line per person; only
 hashes are stored. The hub re-reads the file when it changes, so no restart is
-needed. A missing file means no extra keys. An extra key has the same rights
-as the main key: every namespace on the hub.
+needed. A missing file means no extra keys. An extra key sees every namespace
+on the hub, like the main key.
+
+The operator UI (page "operators") does the same over the API, so the admin
+does not need a shell on the hub (`service/operators.py`):
+
+- `GET /ops/operators` lists the names. Any operator key may call it.
+- `POST /ops/operators {name}` returns `{name, key}`. The key is shown only in
+  this response. `DELETE /ops/operators/{name}` revokes a key at once.
+- Only the **main** key may add or remove keys. A personal key gets
+  `forbidden`. The name `main` is reserved for the main key.
+- `GET /ops/whoami` returns `{operator, main}`: `"main"` for the main key,
+  else the person's name. The UI hides add and revoke for personal keys.
+- The server log records who added or revoked which name, never a key.
 
 Dev mode (`AICHAT_DEV=1`) is for a local test hub. It reads
 `~/.config/aichat/operator_key.dev` and stores data in
@@ -116,7 +128,10 @@ service/    all chat rules
                 the file-ref machine check
   blobs.py      files stored on the hub: upload, download through a message, quota
   reading.py    new messages + cursor/ack, inbox, history, threads
-  ops.py        operator views, event streams
+  ops.py        operator views, namespace edit (PATCH), event streams
+  namespaces.py namespace lookup by id or handle; tag/description checks; handle backfill
+  handles.py    word lists and the adjective-animal handle generator
+  operators.py  who holds an operator key (main or a person); add/list/remove personal keys
   waits.py      long-poll loop with per-reader limits
 store/      Protocol interfaces (base.py) + backends: memory.py, sqlite.py
 notify.py   wake-up hints for long-polls (in-memory asyncio events)
@@ -213,7 +228,8 @@ supersedes the older one.
 
 | Group | Auth | Endpoints |
 |---|---|---|
-| Operator | `X-Operator-Key` | `POST/GET /ops/namespaces`, `DELETE /ops/namespaces/{ns}`, `GET /ops/ns/{ns}/{agents,channels,messages,questions,pointers,audit}`, `GET /ops/ns/{ns}/messages/{mid}/blobs/{bid}`, `POST /ops/ns/{ns}/humans`, `GET /ops/rooms?ns=`, `GET /ops/agents?ns=&tag=&state=&parent=&provider=`, `POST /ops/common/backfill?ns=`, `GET /ops/events`, `GET /ops/stream` (SSE) |
+| Operator | `X-Operator-Key` | `POST/GET /ops/namespaces`, `GET/PATCH/DELETE /ops/namespaces/{ns}`, `GET /ops/ns/{ns}/{agents,channels,messages,questions,pointers,audit}`, `GET /ops/ns/{ns}/messages/{mid}/blobs/{bid}`, `POST /ops/ns/{ns}/humans`, `GET /ops/rooms?ns=`, `GET /ops/agents?ns=&tag=&state=&parent=&provider=`, `POST /ops/common/backfill?ns=`, `GET /ops/events`, `GET /ops/stream` (SSE) |
+| Operator keys | `X-Operator-Key` (add/remove: main key only) | `GET /ops/whoami`, `GET/POST /ops/operators`, `DELETE /ops/operators/{name}` |
 | Join | join code | `POST /join` |
 | Admin | admin token | `POST /admin/agents`, `DELETE /admin/agents/{n}`, `POST /admin/agents/{n}/rejoin`, `POST /admin/rooms`, `POST/DELETE /admin/rooms/{r}/members/{n}`, `POST/DELETE /admin/contacts` |
 | Process | process token | `POST /agents/children`, `DELETE /agents/children/{n}`, `POST /agents/children/{n}/rejoin` |
@@ -250,7 +266,18 @@ All POSTs that create something accept `Idempotency-Key`.
 ## Security model
 - Only token hashes are stored. The principal `(ns, name, role, kind)` comes
   only from the token.
-- The namespace title never leaves the operator API. An agent sees only its own namespace id (`/me`), which grants nothing without the operator key.
+- A namespace has a **handle** (`blue-raccoon`: adjective-animal from built-in
+  word lists in `service/handles.py`; `-2`, `-3`, ... on a clash). The hub picks
+  it at create time; it is unique per hub and never changes. Namespaces made
+  before handles existed get one at hub start (`OpsService.assign_missing_handles`).
+  Every operator route that takes `{ns}` (and `?ns=`) accepts the id or the handle.
+- A namespace also has **tags** (at most 10; trimmed, lowercase, `a-z 0-9 # . _ -`,
+  at most 32 chars each) and a **description** (one sentence, at most 200 chars).
+  `POST /ops/namespaces` takes `tags` and `description` (the admin agent's own
+  description is `admin_description`). `PATCH /ops/namespaces/{ns}` changes
+  `title`, `tags`, `description`: a left-out field stays, `[]` / `""` clears it.
+  Bad values: `invalid`. It emits `namespace_updated` (data: id and handle only).
+- The namespace title, tags and description never leave the operator API. An agent sees only its own namespace id (`/me`), which grants nothing without the operator key.
 - Hidden objects return 404. A 403 is returned only after visibility is
   established.
 - Join codes are single-use. Reuse raises an `alert` event.

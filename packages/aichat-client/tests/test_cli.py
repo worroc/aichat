@@ -300,6 +300,38 @@ def test_session_start_is_idempotent(cli):
     assert [(p["profile"], p["agent"], p["status"]) for p in listed] == [("demo-cluster-rca", "main", "ok")]
 
 
+def test_ns_delete_by_handle(cli):
+    created = cli.json("ops", "ns-create", "--title", "by handle")
+    assert created["ns_id"] in cli("ops", "ns-delete", "--yes", created["handle"]).stdout
+    assert created["handle"] not in cli("ops", "ns-list").stdout
+
+
+def test_session_start_with_labels_and_edit(cli):
+    cli(
+        "session", "start", "flex: plan the design", "--tag", "Neocloud-Flex", "--tag", "design",
+        "--description", "Plan the flex design.",
+    )
+    (ns,) = [n for n in cli.json("ops", "ns-list") if n["title"] == "flex: plan the design"]
+    assert ns["tags"] == ["neocloud-flex", "design"]
+    assert ns["description"] == "Plan the flex design."
+    listed = cli("ops", "ns-list").stdout
+    assert ns["handle"] in listed and "[design]" in listed and "Plan the flex design." in listed
+    profile = "flex-plan-the-design"
+    edited = cli.json(
+        "--profile", profile, "session", "edit", "--title", "flex: review", "--tag", "review",
+        "--description", "Review it.",
+    )
+    assert (edited["title"], edited["tags"], edited["description"]) == ("flex: review", ["review"], "Review it.")
+    assert edited["handle"] == ns["handle"]
+    again = cli.json("--profile", profile, "session", "start", "flex: review")
+    assert again["reused"]
+    cleared = cli.json("--profile", profile, "session", "edit", "--clear-tags")
+    assert cleared["tags"] == [] and cleared["description"] == "Review it."
+    assert "nothing to change" in cli("--profile", profile, "session", "edit", code=1).output
+    bad = cli("--profile", profile, "session", "edit", "--tag", "has space", code=1)
+    assert "a-z 0-9" in bad.output
+
+
 def test_session_start_refuses_title_without_login(cli):
     cli("--profile", "one", "session", "start", "shared title")
     result = cli("--profile", "two", "session", "start", "shared title", code=1)

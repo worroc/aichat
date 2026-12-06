@@ -142,18 +142,37 @@ class StateResponse(IdentityOut):
 # --- onboarding / admin ---------------------------------------------------
 
 
+NS_TITLE_MAX = 200
+NS_DESCRIPTION_MAX = 200
+NS_MAX_TAGS = 10
+NS_TAG_MAX = 32
+NS_TAG_PATTERN = r"^[a-z0-9#._-]+$"  # after trim + lowercase
+
+
 class CreateNamespaceRequest(BaseModel):
-    title: str = Field(default="", max_length=200)
+    title: str = Field(default="", max_length=NS_TITLE_MAX)
     admin_name: str = "main"
     provider: str = "unknown"
-    description: str = ""
+    admin_description: str = ""  # the admin agent's description (agents can see it)
+    # Operator-only, like the title: never sent to agents. The hub checks and normalises them.
+    tags: list[str] = Field(default_factory=list)
+    description: str = ""  # one short sentence: the goal of the namespace
 
 
 class CreateNamespaceResponse(BaseModel):
     ns_id: str
+    handle: str = ""
     title: str
     admin_name: str
     join_code: str
+
+
+class UpdateNamespaceRequest(BaseModel):
+    """PATCH: a field left out (None) stays as it is; [] or "" clears it. The handle never changes."""
+
+    title: str | None = Field(default=None, max_length=NS_TITLE_MAX)
+    tags: list[str] | None = None
+    description: str | None = None
 
 
 class JoinRequest(BaseModel):
@@ -360,7 +379,10 @@ class EventOut(BaseModel):
 
 class NamespaceOut(BaseModel):
     id: str
+    handle: str = ""  # "blue-raccoon": memorable, unique per hub; "" only until the hub assigns one
     title: str
+    tags: list[str] = Field(default_factory=list)
+    description: str = ""
     created_at: datetime
     identities: int
     agents: int = 0  # agents that are not revoked; humans not counted
@@ -418,3 +440,26 @@ class AuditOut(BaseModel):
     target: str
     msg_id: str | None
     detail: str
+
+
+# --- operator keys --------------------------------------------------------
+
+
+class OperatorOut(BaseModel):
+    """A person with a personal operator key. The key itself is never listed."""
+
+    name: str
+
+
+class CreateOperatorRequest(BaseModel):
+    name: str
+
+
+class CreateOperatorResponse(BaseModel):
+    name: str
+    key: str  # shown only in this response; the hub keeps only its hash
+
+
+class OperatorWhoAmI(BaseModel):
+    operator: str  # "main" for the main key, else the person's name
+    main: bool  # only the main key may add or remove operator keys

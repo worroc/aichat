@@ -39,6 +39,7 @@ from .access import Access
 from .common import COMMON_ROOM, CommonRoom
 from .context import Ctx, now
 from .lifetime import Lifetime
+from .namespaces import clean_description, clean_tags, pick_handle, resolve
 from .present import identity_out, launch_out
 
 TAG_PREFIX = "tag:"
@@ -87,22 +88,29 @@ class IdentityService:
         self, req: wire.CreateNamespaceRequest
     ) -> wire.CreateNamespaceResponse:
         admin_name = self._checked_name(req.admin_name, set())
-        ns = Namespace(id=str(uuid.uuid4()), created_at=now(), title=req.title.strip())
+        tags, description = clean_tags(req.tags), clean_description(req.description)
+        ns_id = str(uuid.uuid4())
         admin = self._new_identity(
-            ns.id, admin_name, Role.ADMIN, Kind.PROCESS, None, req.provider, req.description
+            ns_id, admin_name, Role.ADMIN, Kind.PROCESS, None, req.provider, req.admin_description
         )
         code = new_secret(JOIN_PREFIX)
         async with self.store.tx():
+            ns = Namespace(
+                id=ns_id, created_at=now(), title=req.title.strip(),
+                handle=await pick_handle(self.store), tags=tags, description=description,
+            )
             await self.store.namespaces.add(ns)
             await self.store.identities.add(ns.id, admin)
             await self.store.credentials.add(ns.id, self._join_cred(ns.id, admin_name, code))
             room, created = await self.common.ensure(ns.id)
             added = await self.common.add(room, {admin_name})
         await self.ctx.audit(ns.id, "operator", "namespace.create", admin_name)
-        await self.ctx.emit(ns.id, "namespace_created", {"admin": admin_name, "title": ns.title})
+        await self.ctx.emit(
+            ns.id, "namespace_created", {"admin": admin_name, "title": ns.title, "handle": ns.handle}
+        )
         await self.common.announce(ns.id, created, added)
         return wire.CreateNamespaceResponse(
-            ns_id=ns.id, title=ns.title, admin_name=admin_name, join_code=code
+            ns_id=ns.id, handle=ns.handle, title=ns.title, admin_name=admin_name, join_code=code
         )
 
     # --- agents -----------------------------------------------------------------
@@ -374,9 +382,8 @@ class IdentityService:
 
     # --- humans ---------------------------------------------------------------------
 
-    async def create_human(self, ns_id: str, name: str) -> wire.HumanResponse:
-        if await self.store.namespaces.get(ns_id) is None:
-            raise not_found("namespace")
+    async def create_human(self, ns_ref: str, name: str) -> wire.HumanResponse:
+        ns_id = (await resolve(self.store, ns_ref)).id
         ident = await self._human_identity(ns_id, normalize(name))
         token = new_secret(HUMAN_PREFIX)
         await self.store.credentials.add(ns_id, self._token_cred(ns_id, ident.name, token))

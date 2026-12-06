@@ -45,6 +45,7 @@ NS_EXEMPT = frozenset(
         ("namespaces", "add"),
         ("namespaces", "get"),
         ("namespaces", "list"),
+        ("namespaces", "replace"),
         ("credentials", "resolve"),
         ("events", "list_all"),
         ("idempotency", "purge_expired"),
@@ -56,6 +57,7 @@ class NamespaceRepo(Protocol):
     async def add(self, namespace: Namespace) -> None: ...
     async def get(self, ns_id: str) -> Namespace | None: ...
     async def list(self) -> list[Namespace]: ...
+    async def replace(self, namespace: Namespace) -> None: ...  # raises not_found
 
 
 class IdentityRepo(Protocol):

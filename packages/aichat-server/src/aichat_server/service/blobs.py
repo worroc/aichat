@@ -20,6 +20,7 @@ from ..domain import Blob, DomainError, Message, Ref, invalid, not_found
 from ..security import Principal
 from .access import Access
 from .context import Ctx, now
+from .namespaces import resolve as resolve_namespace
 from .present import blob_out
 
 NAME_MAX = 200
@@ -83,10 +84,9 @@ class BlobService:
         message, _, _ = await self.access.message(p, message_id)
         return await self._attached(message, blob_id)
 
-    async def operator_download(self, ns_id: str, message_id: str, blob_id: str) -> Blob:
-        """For the operator UI: any message of the namespace, as the operator sees all of them."""
-        if await self.store.namespaces.get(ns_id) is None:
-            raise not_found("namespace")
+    async def operator_download(self, ns_ref: str, message_id: str, blob_id: str) -> Blob:
+        """For the operator UI: any message of the namespace (id or handle), as the operator sees all."""
+        ns_id = (await resolve_namespace(self.store, ns_ref)).id
         message = await self.store.messages.get(ns_id, message_id)
         if message is None:
             raise not_found("message")

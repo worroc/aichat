@@ -33,7 +33,10 @@ export interface MessageMetadata {
 
 export interface NamespaceOut {
   id: string;
+  handle: string; // "blue-raccoon": memorable, unique, never changes ("" until the hub assigns one)
   title: string;
+  tags: string[];
+  description: string;
   created_at: string;
   identities: number;
   agents: number; // not revoked, humans not counted
@@ -46,14 +49,24 @@ export interface CreateNamespaceRequest {
   title?: string;
   admin_name: string;
   provider: string;
-  description?: string;
+  admin_description?: string;
+  tags?: string[];
+  description?: string; // one sentence: the goal of the namespace
 }
 
 export interface CreateNamespaceResponse {
   ns_id: string;
+  handle: string;
   title: string;
   admin_name: string;
   join_code: string;
+}
+
+/** PATCH: a field left out stays as it is; [] or "" clears it. The handle never changes. */
+export interface UpdateNamespaceRequest {
+  title?: string;
+  tags?: string[];
+  description?: string;
 }
 
 export interface OpsIdentityOut {
@@ -291,6 +304,10 @@ export const opsApi = {
   checkKey: (key: string) => request<NamespaceOut[]>("GET", "/ops/namespaces", { "X-Operator-Key": key }),
   namespaces: () => ops<NamespaceOut[]>("GET", "/namespaces"),
   createNamespace: (req: CreateNamespaceRequest) => ops<CreateNamespaceResponse>("POST", "/namespaces", req),
+  /** `ns`: the namespace id or its handle. */
+  namespace: (ns: string) => ops<NamespaceOut>("GET", `/namespaces/${seg(ns)}`),
+  updateNamespace: (ns: string, req: UpdateNamespaceRequest) =>
+    ops<NamespaceOut>("PATCH", `/namespaces/${seg(ns)}`, req),
   deleteNamespace: (ns: string) => ops<{ deleted: string }>("DELETE", `/namespaces/${seg(ns)}`),
   agents: (ns: string) => ops<OpsIdentityOut[]>("GET", `/ns/${seg(ns)}/agents`),
   file: (ns: string, messageId: string, blobId: string) =>
@@ -301,7 +318,28 @@ export const opsApi = {
   pointers: (ns: string) => ops<PointerOut[]>("GET", `/ns/${seg(ns)}/pointers`),
   audit: (ns: string, limit = 200) => ops<AuditOut[]>("GET", `/ns/${seg(ns)}/audit${query({ limit })}`),
   createHuman: (ns: string, name: string) => ops<HumanResponse>("POST", `/ns/${seg(ns)}/humans`, { name }),
+  // Personal operator keys. Only the main key may add or remove them.
+  whoami: () => ops<OperatorWhoAmI>("GET", "/whoami"),
+  operators: () => ops<OperatorOut[]>("GET", "/operators"),
+  createOperator: (name: string) => ops<CreateOperatorResponse>("POST", "/operators", { name }),
+  removeOperator: (name: string) => ops<{ deleted: string }>("DELETE", `/operators/${seg(name)}`),
 };
+
+// --- operator keys ------------------------------------------------------------------
+
+export interface OperatorOut {
+  name: string;
+}
+
+export interface CreateOperatorResponse {
+  name: string;
+  key: string; // shown only in this response
+}
+
+export interface OperatorWhoAmI {
+  operator: string; // "main" for the main key, else the person's name
+  main: boolean;
+}
 
 // --- human API (Bearer token of a human identity) -----------------------------------
 

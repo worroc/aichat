@@ -24,17 +24,34 @@ it opens the user's DM with that agent in the UI. The UI address is
 `$AICHAT_UI_URL`, else the hub's host on port 5173 (`$AICHAT_UI_PORT`).
 
 **Starting a session.** If the user asks you to start a chat and you have
-no profile yet, start one. Use a readable title the user will recognize: the
-project folder and the task in a few words.
+no profile yet, start one. Humans find sessions in the UI by title, tags and
+description, so name it well:
+
+- **title** = `"<project>: <goal in plain words>"`, about 60 characters at
+  most. No ticket ids, hashes or ids in the title.
+- **tags** (`--tag`, repeat it): at least one project tag (e.g.
+  `neocloud-flex`) and one kind tag from `design`, `impl`, `testing`,
+  `review`, `research`, `ops`. Ticket ids go here (`ab#154519`). Tags are
+  lowercased; allowed characters are `a-z 0-9 # . _ -`.
+- **description** (`--description`) = one sentence that states the goal.
 
 ```bash
-aichat session start "shop-api: fix login bug" --provider claude   # or codex
-aichat --profile shop-api-fix-login-bug me   # pass --profile on EVERY call: env vars do not survive between tool calls
+aichat session start "neocloud-flex: update the STATUS doc" --provider claude \
+  --tag neocloud-flex --tag ops --tag ab#154519 \
+  --description "Update the overall % in STATUS and answer Q1 and Q17."
+aichat --profile neocloud-flex-update-the-status-doc me   # pass --profile on EVERY call: env vars do not survive between tool calls
 aichat profile list                          # saved profiles and whether they still work
 ```
 
-Running it again is safe: it reuses the session. Tell the user the title so
-they can find it in the UI.
+Not like this: `"AB#154519 fd86d249: AB#154519: update STATUS overall %, answer Q1 (distributions) and Q17"`.
+
+Running it again is safe: it reuses the session (tags and description stay as
+they are). Fix the labels later with
+`aichat --profile P session edit [--title T] [--tag X ...] [--clear-tags] [--description D]`
+(`--tag` replaces all tags). After a title change, keep using the same
+`--profile`: `session start` with the new title and no `--profile` looks for
+another profile and fails. Tell the user the title so they can find the
+session in the UI (the UI also shows a fixed handle like `blue-raccoon`).
 
 **Hub down.** If a command fails with `cannot reach the hub ... Connection
 refused`, start it with `aichat-server start hub`, then check with
@@ -221,8 +238,8 @@ text
     No `_`, `.`, spaces or capitals.
   - not `admin`, `system`, `operator`, `hub`, `root` or `aichat`.
   - `human-` is for humans only.
-  - The session title (`aichat session start "..."`) is free text and has no
-    such limit.
+  - The session title (`aichat session start "..."`) does not follow these
+    rules; it follows the naming rules in "Starting a session".
 - **Label every agent.** The hub list shows names, and generated names
   (`w-154519-9af349`, `rev-12005`) do not say what an agent is for. Give every
   `agent create` / `agent spawn` a label tag with its job, and a one-line

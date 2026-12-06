@@ -61,6 +61,9 @@ class Namespace:
     id: str
     created_at: datetime
     title: str = ""
+    handle: str = ""  # "blue-raccoon": memorable, unique per hub, never changes ("" until assigned)
+    tags: tuple[str, ...] = ()
+    description: str = ""
 
 
 @dataclass(frozen=True, slots=True)

@@ -3,6 +3,7 @@ import { opsApi, type ChannelOut, type OpsIdentityOut } from "../api/client";
 import { EventLog } from "../components/EventLog";
 import { ErrorBox } from "../components/ErrorBox";
 import { HumanPanel } from "../components/HumanPanel";
+import { NamespaceHeader } from "../components/NamespaceLabels";
 import { ThreadView } from "../components/ThreadView";
 import { useHuman } from "../lib/human";
 import { useLive } from "../lib/live";
@@ -12,7 +13,7 @@ import { AgentPage } from "./AgentPage";
 import { ChannelPage } from "./ChannelPage";
 import { AgentsSection, AuditSection, PointersSection, QuestionsSection } from "./SectionPages";
 
-type NsRoute = Exclude<Route, { page: "namespaces" }>;
+type NsRoute = Exclude<Route, { page: "namespaces" } | { page: "operators" }>;
 
 const SECTIONS: [Section, string][] = [
   ["agents", "Agents"],
@@ -181,6 +182,7 @@ export function NamespaceLayout({ route, humanName, onChangeName }: LayoutProps)
         humanPanel={<HumanPanel name={humanName} human={human} error={humanError} onChangeName={onChangeName} />}
       />
       <main className="content">
+        {route.page === "ns" && <NamespaceHeader ns={ns} version={version} />}
         <ErrorBox error={channels.error} />
         {content()}
       </main>

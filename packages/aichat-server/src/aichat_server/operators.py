@@ -5,7 +5,8 @@ mode) has one line per person: ``<name> <sha256 of the key>``. Only hashes are
 kept. The hub re-reads the file when its mtime changes, so adding or removing
 a person needs no restart. A missing file means no extra keys.
 
-``aichat-server operator add|list|remove`` edits the file.
+``aichat-server operator add|list|remove`` and the operator UI
+(``/ops/operators``, through ``service/operators.py``) edit the file.
 """
 
 import hmac
@@ -25,6 +26,18 @@ HASH_RE = re.compile(r"[0-9a-f]{64}")
 
 class OperatorKeyError(Exception):
     """A bad name, a name that exists already, or one that is missing."""
+
+
+class BadOperatorName(OperatorKeyError):
+    """The name does not match ``NAME_RE``."""
+
+
+class OperatorExists(OperatorKeyError):
+    """The name has a key already."""
+
+
+class OperatorMissing(OperatorKeyError):
+    """The name has no key."""
 
 
 def _parse_line(line: str) -> tuple[str, str] | None:
@@ -65,10 +78,10 @@ def _write(path: Path, entries: dict[str, str]) -> None:
 def add(path: Path, name: str) -> str:
     """Make a key for ``name``, store its hash and return the key (shown once)."""
     if not NAME_RE.fullmatch(name):
-        raise OperatorKeyError(f"bad name {name!r}: use a-z, 0-9, '_', '.', '-' (max 32, starts with a letter or digit)")
+        raise BadOperatorName(f"bad name {name!r}: use a-z, 0-9, '_', '.', '-' (max 32, starts with a letter or digit)")
     entries = read(path)
     if name in entries:
-        raise OperatorKeyError(f"{name!r} already has a key; remove it first")
+        raise OperatorExists(f"{name!r} already has a key; remove it first")
     key = new_secret(KEY_PREFIX)
     entries[name] = hash_secret(key)
     _write(path, entries)
@@ -78,7 +91,7 @@ def add(path: Path, name: str) -> str:
 def remove(path: Path, name: str) -> None:
     entries = read(path)
     if name not in entries:
-        raise OperatorKeyError(f"{name!r} has no key")
+        raise OperatorMissing(f"{name!r} has no key")
     del entries[name]
     _write(path, entries)
 
@@ -98,12 +111,27 @@ class OperatorKeys:
             return None
         return st.st_mtime_ns, st.st_size
 
-    def _refresh(self) -> None:
+    def _refresh(self, force: bool = False) -> None:
         stamp = self._stat()
-        if stamp == self._stamp:
+        if stamp == self._stamp and not force:
             return
         self._entries = read(self.path) if stamp is not None else {}
         self._stamp = stamp
+
+    def names(self) -> list[str]:
+        self._refresh()
+        return sorted(self._entries)
+
+    def add(self, name: str) -> str:
+        """Make a key for ``name`` (see ``add``); it works at once."""
+        key = add(self.path, name)
+        self._refresh(force=True)
+        return key
+
+    def remove(self, name: str) -> None:
+        """Revoke ``name``'s key at once, even within one mtime tick."""
+        remove(self.path, name)
+        self._refresh(force=True)
 
     def name_for(self, key: str | None) -> str | None:
         """The person this key belongs to, or None."""

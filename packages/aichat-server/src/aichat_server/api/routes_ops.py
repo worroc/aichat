@@ -6,7 +6,7 @@ from aichat_protocol import models as wire
 from fastapi import APIRouter, Query, Request, Response
 
 from ..service.query import AgentFilter
-from .deps import OperatorDep, ServicesDep, blob_response
+from .deps import OperatorCaller, OperatorDep, ServicesDep, blob_response
 from .sse import sse_response
 
 router = APIRouter(prefix="/ops", dependencies=[OperatorDep])
@@ -24,10 +24,20 @@ async def namespaces(services: ServicesDep):
     return await services.ops.namespaces()
 
 
+@router.get("/namespaces/{ns}", response_model=wire.NamespaceOut)
+async def namespace(ns: str, services: ServicesDep):
+    """``ns``: the namespace id or its handle."""
+    return await services.ops.namespace(ns)
+
+
+@router.patch("/namespaces/{ns}", response_model=wire.NamespaceOut)
+async def update_namespace(ns: str, req: wire.UpdateNamespaceRequest, services: ServicesDep):
+    return await services.ops.update_namespace(ns, req)
+
+
 @router.delete("/namespaces/{ns}")
 async def delete_namespace(ns: str, services: ServicesDep) -> dict:
-    await services.ops.delete_namespace(ns)
-    return {"deleted": ns}
+    return {"deleted": await services.ops.delete_namespace(ns)}
 
 
 @router.get("/rooms", response_model=list[wire.OpsRoomOut])
@@ -103,6 +113,27 @@ async def audit(ns: str, services: ServicesDep, limit: Limit = 200):
 @router.post("/ns/{ns}/humans", response_model=wire.HumanResponse)
 async def human(ns: str, req: wire.HumanRequest, services: ServicesDep):
     return await services.identity.create_human(ns, req.name)
+
+
+@router.get("/whoami", response_model=wire.OperatorWhoAmI)
+async def whoami(op: OperatorCaller, services: ServicesDep):
+    return services.operators.whoami(op)
+
+
+@router.get("/operators", response_model=list[wire.OperatorOut])
+async def operators(services: ServicesDep):
+    return services.operators.list_all()
+
+
+@router.post("/operators", response_model=wire.CreateOperatorResponse)
+async def add_operator(req: wire.CreateOperatorRequest, op: OperatorCaller, services: ServicesDep):
+    return services.operators.add(op, req.name)
+
+
+@router.delete("/operators/{name}")
+async def remove_operator(name: str, op: OperatorCaller, services: ServicesDep) -> dict:
+    services.operators.remove(op, name)
+    return {"deleted": name}
 
 
 @router.get("/events", response_model=list[wire.EventOut])

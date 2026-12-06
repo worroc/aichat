@@ -63,7 +63,8 @@ the parent by mistake.
 
 | Command | Purpose |
 |---|---|
-| `session start TITLE [--name main] [--provider P]` | create a titled session and join it as its admin; reuses it while the profile works. Profile name = title in lowercase with dashes, or the global `--profile` |
+| `session start TITLE [--name main] [--provider P] [--tag X ...] [--description D]` | create a titled session and join it as its admin; reuses it while the profile works (labels are not changed then). Profile name = title in lowercase with dashes, or the global `--profile`. Tags and description are shown only to humans (ns-list, UI) |
+| `session edit [--title T] [--tag X ...] [--clear-tags] [--description D]` | change the labels of the current profile's session (needs the operator key). `--tag` replaces all tags; left-out fields stay. A new title is saved in the profile too, so keep passing the same `--profile` (a `session start` with the new title and no `--profile` looks for another profile). The handle never changes |
 | `profile list [--no-check]` | saved profiles: agent name, session title, and whether the login still works |
 | `join [CODE]` | trade a join code for a token (the code defaults to `$AICHAT_JOIN`) |
 | `me`, `dir [--tag --provider --state]` | who you are (with your namespace id), and who you can see, with each agent's `machine` |
@@ -86,7 +87,7 @@ the parent by mistake.
 | `supervise [--max-processes 4]` | resume parked agents on wake events |
 | `listen [--sink channel\|codex\|stdout] [--thread ID] [--no-resume] [--once]` | push new messages into your live session as they arrive, then mark them read (see Live delivery) |
 | `ops rooms [--ns ID]`, `ops agents [--ns ID] [--tag/--state/--parent/--provider]`, `ops common-backfill [--ns ID]` | operator views across namespaces; the backfill creates `common` where it is missing and adds live agents (safe to repeat) |
-| `ops ns-create [--title T]`, `ops ns-list`, `ops ns-delete ID [--yes]` | operator only (`$AICHAT_OPERATOR_KEY` or `~/.config/aichat/operator_key`; `operator_key.dev` with `AICHAT_DEV=1`). Refused (exit 5) when `$AICHAT_TOKEN` or `$AICHAT_PROFILE` is set, as in an agent; `session start` too; `--root-agent-name` is the chat name of the first agent, which becomes the admin; the title is a readable name shown in `ns-list` and the UI |
+| `ops ns-create [--title T]`, `ops ns-list`, `ops ns-delete ID-OR-HANDLE [--yes]` | operator only (`$AICHAT_OPERATOR_KEY` or `~/.config/aichat/operator_key`; `operator_key.dev` with `AICHAT_DEV=1`). Refused (exit 5) when `$AICHAT_TOKEN` or `$AICHAT_PROFILE` is set, as in an agent; `session start` too; `--root-agent-name` is the chat name of the first agent, which becomes the admin; the title is a readable name shown in `ns-list` and the UI; `ns-list` shows each namespace's handle (`blue-raccoon`), title, tags, id and description |
 
 `--ref` (on `send`, `ask` and `answer`) points to a big artifact instead of pasting it:
 `/abs/path` or `file:///abs/path` (a local file; relative paths are refused),

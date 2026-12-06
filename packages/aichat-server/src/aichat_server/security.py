@@ -53,3 +53,14 @@ class Principal:
     @property
     def sees_everyone(self) -> bool:
         return self.role in {Role.ADMIN, Role.HUMAN}
+
+
+MAIN_OPERATOR = "main"
+
+
+@dataclass(frozen=True, slots=True)
+class Operator:
+    """Who holds the operator key: the main key, or one person's key."""
+
+    name: str  # MAIN_OPERATOR for the main key
+    main: bool

@@ -53,7 +53,9 @@ from ..domain import (
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS namespaces (
-    id TEXT PRIMARY KEY, created_at TEXT NOT NULL, title TEXT NOT NULL DEFAULT ''
+    id TEXT PRIMARY KEY, created_at TEXT NOT NULL, title TEXT NOT NULL DEFAULT '',
+    handle TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '[]',
+    description TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS identities (
     ns TEXT NOT NULL, name TEXT NOT NULL, uid TEXT NOT NULL, role TEXT NOT NULL,
@@ -133,6 +135,9 @@ NS_TABLES = (
 # Columns added after a table was first shipped: (table, column, definition).
 # Db.__init__ adds the ones an older database file lacks.
 ADDED_COLUMNS = (
+    ("namespaces", "handle", "TEXT NOT NULL DEFAULT ''"),
+    ("namespaces", "tags", "TEXT NOT NULL DEFAULT '[]'"),
+    ("namespaces", "description", "TEXT NOT NULL DEFAULT ''"),
     ("identities", "depends_on", "TEXT NOT NULL DEFAULT '[]'"),
     ("identities", "done_requested", "INTEGER NOT NULL DEFAULT 0"),
     ("identities", "machine", "TEXT"),
@@ -217,7 +222,9 @@ class SqliteNamespaces:
 
     def _add(self, n: Namespace) -> None:
         self._db.run(
-            "INSERT OR REPLACE INTO namespaces VALUES (?, ?, ?)", n.id, _ts(n.created_at), n.title
+            "INSERT OR REPLACE INTO namespaces (id, created_at, title, handle, tags, description) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            n.id, _ts(n.created_at), n.title, n.handle, json.dumps(list(n.tags)), n.description,
         )
 
     async def get(self, ns_id: str) -> Namespace | None:
@@ -228,9 +235,23 @@ class SqliteNamespaces:
         rows = await self._db.call(self._db.all, "SELECT * FROM namespaces ORDER BY created_at")
         return [_namespace(r) for r in rows]
 
+    async def replace(self, namespace: Namespace) -> None:
+        await self._db.call(self._replace, namespace)
+
+    def _replace(self, n: Namespace) -> None:
+        changed = self._db.run(
+            "UPDATE namespaces SET title = ?, handle = ?, tags = ?, description = ? WHERE id = ?",
+            n.title, n.handle, json.dumps(list(n.tags)), n.description, n.id,
+        )
+        if not changed:
+            raise not_found("namespace")
+
 
 def _namespace(row: sqlite3.Row) -> Namespace:
-    return Namespace(id=row["id"], created_at=_dt(row["created_at"]), title=row["title"])
+    return Namespace(
+        id=row["id"], created_at=_dt(row["created_at"]), title=row["title"], handle=row["handle"],
+        tags=tuple(json.loads(row["tags"])), description=row["description"],
+    )
 
 
 class SqliteIdentities:

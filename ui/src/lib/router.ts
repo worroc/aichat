@@ -6,6 +6,7 @@ export type Section = "agents" | "questions" | "pointers" | "audit";
 
 export type Route =
   | { page: "namespaces" }
+  | { page: "operators" }
   | { page: "ns"; ns: string; section: Section }
   | { page: "channel"; ns: string; channelId: string }
   | { page: "thread"; ns: string; threadId: string }
@@ -17,6 +18,7 @@ const SECTIONS: Section[] = ["agents", "questions", "pointers", "audit"];
 
 export function parseHash(hash: string): Route {
   const parts = hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
+  if (parts[0] === "operators") return { page: "operators" };
   if (parts[0] !== "ns" || !parts[1]) return { page: "namespaces" };
   const ns = parts[1];
   if (parts[2] === "c" && parts[3]) return { page: "channel", ns, channelId: parts[3] };
@@ -32,6 +34,8 @@ export function href(route: Route): string {
   switch (route.page) {
     case "namespaces":
       return "#/";
+    case "operators":
+      return "#/operators";
     case "ns":
       return `#/ns/${e(route.ns)}/${route.section}`;
     case "channel":

@@ -115,6 +115,9 @@ class HubClient:
     def put(self, path: str, body: Any) -> Any:
         return self.request("PUT", path, json=body)
 
+    def patch(self, path: str, body: Any) -> Any:
+        return self.request("PATCH", path, json=body)
+
     def delete(self, path: str, body: Any = None) -> Any:
         return self.request("DELETE", path, json=body)
 

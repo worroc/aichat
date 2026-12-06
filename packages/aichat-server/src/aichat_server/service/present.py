@@ -1,13 +1,30 @@
-"""Convert domain objects into wire models. Never exposes the namespace id."""
+"""Convert domain objects into wire models. Agent-facing models never expose the namespace id."""
 
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from datetime import datetime
 
 from aichat_protocol import models as wire
 
-from ..domain import Blob, Channel, Identity, Message, MessageMetadata, MsgKind, Ref
+from ..domain import Blob, Channel, Identity, Message, MessageMetadata, MsgKind, Namespace, Ref
 from ..store.base import Store
 from .access import label
+
+
+@dataclass(frozen=True, slots=True)
+class NamespaceCounts:
+    identities: int
+    agents: int  # not revoked, humans not counted
+    active_agents: int
+    rooms: int
+    messages: int
+
+
+def namespace_out(ns: Namespace, counts: NamespaceCounts) -> wire.NamespaceOut:
+    """Operator API only: title, tags and description are never sent to agents."""
+    return wire.NamespaceOut(
+        id=ns.id, handle=ns.handle, title=ns.title, tags=list(ns.tags), description=ns.description,
+        created_at=ns.created_at, **asdict(counts),
+    )
 
 
 def ref_out(ref: Ref) -> wire.Ref:

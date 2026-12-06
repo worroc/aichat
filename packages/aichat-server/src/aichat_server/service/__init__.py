@@ -1,9 +1,11 @@
 """Service layer: all chat rules live here. Routes stay thin."""
 
 from dataclasses import dataclass
+from pathlib import Path
 
 from ..config import Settings
 from ..notify import Notifier
+from ..operators import OperatorKeys
 from ..store.base import Store
 from .access import Access
 from .blobs import BlobService
@@ -12,6 +14,7 @@ from .context import Ctx
 from .identity import IdentityService
 from .lifetime import Lifetime
 from .messaging import MessagingService
+from .operators import OperatorService
 from .ops import OpsService
 from .present import Presenter
 from .query import QueryService
@@ -29,6 +32,7 @@ class Services:
     reading: ReadingService
     ops: OpsService
     query: QueryService
+    operators: OperatorService
 
 
 def build_services(store: Store, notifier: Notifier, settings: Settings) -> Services:
@@ -48,4 +52,5 @@ def build_services(store: Store, notifier: Notifier, settings: Settings) -> Serv
         reading=reading,
         ops=OpsService(ctx, presenter, common),
         query=QueryService(ctx, access),
+        operators=OperatorService(settings, OperatorKeys(Path(settings.operator_keys_file).expanduser())),
     )

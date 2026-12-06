@@ -59,6 +59,11 @@ class MemoryNamespaces:
     async def list(self) -> list[Namespace]:
         return sorted(self._items.values(), key=lambda n: n.created_at)
 
+    async def replace(self, namespace: Namespace) -> None:
+        if namespace.id not in self._items:
+            raise not_found("namespace")
+        self._items[namespace.id] = namespace
+
     def _drop(self, ns: str) -> None:
         self._items.pop(ns, None)
 

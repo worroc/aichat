@@ -112,8 +112,16 @@ button.link {
   color: var(--accent);
   padding: 0;
 }
-button.danger {
-  background: var(--danger);
+button.icon-button {
+  background: none;
+  color: var(--muted);
+  padding: 0.25rem;
+  line-height: 0;
+  border-radius: 6px;
+}
+button.icon-button.trash:hover:not(:disabled) {
+  color: var(--danger);
+  background: var(--danger-bg);
 }
 button.small,
 .small {
@@ -173,6 +181,9 @@ button.small,
 .brand {
   font-weight: 600;
   color: var(--text);
+}
+.topbar-link {
+  margin-right: 1rem;
 }
 .ns-layout {
   flex: 1;
@@ -759,4 +770,216 @@ body.resizing {
 .reinstate-row code {
   overflow-wrap: anywhere;
   user-select: all;
+}
+
+/* --- namespace labels: handle, title, tags, description ----------------- */
+
+.ns-header .ns-title {
+  margin: 0;
+  font-size: 1.15em;
+}
+.ns-header .row {
+  align-items: center;
+}
+
+/* --- namespaces page: toolbar, expandable rows, tag editor, dialog --- */
+.row.end {
+  justify-content: flex-end;
+}
+button.secondary {
+  background: var(--panel-2);
+  color: var(--text);
+}
+.toolbar {
+  margin-bottom: 0.6rem;
+}
+button.add-button {
+  font-size: 1.2em;
+  line-height: 1;
+  padding: 0.3rem 0.7rem;
+}
+button.handle-toggle {
+  background: none;
+  color: var(--text);
+  padding: 0.1rem 0.3rem;
+  border-radius: 4px;
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.6rem;
+}
+button.handle-toggle:hover {
+  background: var(--panel-2);
+}
+.handle-toggle .expander {
+  color: var(--muted);
+}
+.handle-toggle:hover .expander {
+  color: var(--text);
+}
+.ns-main {
+  max-width: 0;
+  width: 100%;
+}
+.ellipsis {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ns-row.open td {
+  border-bottom: none;
+}
+.ns-details td {
+  padding-top: 0;
+}
+.ns-details td > div {
+  margin-bottom: 0.4rem;
+}
+.tag-editor {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+}
+.tag-editor .tag {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+}
+button.tag-remove,
+button.tag-add {
+  background: none;
+  color: var(--muted);
+  padding: 0 0.3rem;
+  line-height: 1.2;
+  border-radius: 4px;
+}
+button.tag-remove:hover:not(:disabled) {
+  color: var(--danger);
+  background: var(--danger-bg);
+}
+button.tag-add {
+  border: 1px dashed var(--border);
+}
+button.tag-add:hover:not(:disabled) {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.tag-add-wrap {
+  position: relative;
+}
+.tag-popup {
+  position: absolute;
+  top: 1.8rem;
+  left: 0;
+  z-index: 10;
+  min-width: 16rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 18%);
+}
+dialog.modal {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 1rem 1.2rem;
+  width: min(34rem, 92vw);
+  overflow: visible;
+}
+dialog.modal::backdrop {
+  background: rgb(0 0 0 / 35%);
+}
+dialog.modal h3 {
+  margin-top: 0;
+}
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+.field > label {
+  font-weight: 600;
+}
+.combo {
+  position: relative;
+}
+.combo input {
+  width: 100%;
+}
+.combo-list {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 11;
+  margin: 2px 0 0;
+  padding: 0.2rem 0;
+  list-style: none;
+  max-height: 12rem;
+  overflow-y: auto;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 15%);
+}
+.combo-list li {
+  padding: 0.2rem 0.6rem;
+  cursor: pointer;
+}
+.combo-list li.active {
+  background: var(--panel-2);
+  color: var(--accent);
+}
+.ns-handle {
+  white-space: nowrap;
+}
+.ns-line {
+  display: flex;
+  align-items: baseline;
+  gap: 0.8rem;
+  min-width: 0;
+}
+.ns-title-link {
+  flex: none;
+  max-width: 40ch;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+.ns-desc {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  font-size: 1.05em;
+}
+.ns-desc-full {
+  font-size: 1.05em;
+}
+.ns-row.open .ns-title-link {
+  max-width: none;
+  white-space: normal;
+  overflow: visible;
+}
+.row-actions {
+  white-space: nowrap;
+}
+button.icon-button.copy:hover:not(:disabled) {
+  color: var(--accent);
+  background: var(--panel-2);
+}
+button.icon-button.copy.done {
+  color: var(--ok);
 }

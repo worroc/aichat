@@ -1,74 +1,22 @@
 import { useState } from "react";
-import { opsApi, type CreateNamespaceResponse, type NamespaceOut } from "../api/client";
-import { CopyButton } from "../components/CopyButton";
+import { opsApi, type NamespaceOut } from "../api/client";
 import { ErrorBox } from "../components/ErrorBox";
+import { CopyRefButton } from "../components/CopyRefButton";
+import { CreateNamespaceDialog } from "../components/CreateNamespaceDialog";
+import { namespaceLabel } from "../components/NamespaceLabels";
+import { TagEditor } from "../components/TagEditor";
 import { useLive } from "../lib/live";
 import { href } from "../lib/router";
 import { relativeTime } from "../lib/time";
 import { useAsync } from "../lib/useAsync";
 import { useNow } from "../lib/useNow";
-
-function CreateNamespace({ onCreated }: { onCreated: (r: CreateNamespaceResponse) => void }) {
-  const [title, setTitle] = useState("");
-  const [adminName, setAdminName] = useState("main");
-  const [provider, setProvider] = useState("claude");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      onCreated(await opsApi.createNamespace({ title, admin_name: adminName, provider }));
-    } catch (exc) {
-      setError(exc);
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <form className="card row wrap" onSubmit={submit}>
-      <label>
-        title <input value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} />
-      </label>
-      <label>
-        admin name <input value={adminName} onChange={(e) => setAdminName(e.target.value)} />
-      </label>
-      <label>
-        provider <input value={provider} onChange={(e) => setProvider(e.target.value)} />
-      </label>
-      <button type="submit" disabled={busy || !adminName.trim()}>
-        Create namespace
-      </button>
-      <ErrorBox error={error} onClose={() => setError(null)} />
-    </form>
-  );
-}
-
-/** The join code is shown once: the server never returns it again. */
-function JoinCode({ created, onClose }: { created: CreateNamespaceResponse; onClose: () => void }) {
-  return (
-    <div className="card highlight">
-      <p>
-        Namespace {created.title && <strong>{created.title}</strong>} <code>{created.ns_id}</code> created. Admin <strong>{created.admin_name}</strong> joins with this
-        one-time code. It is shown only now.
-      </p>
-      <div className="row">
-        <code className="secret">{created.join_code}</code>
-        <CopyButton text={created.join_code} />
-        <button className="link" onClick={onClose}>
-          done
-        </button>
-      </div>
-    </div>
-  );
-}
+import { TrashButton } from "../components/TrashButton";
 
 /** Deletes the namespace after a confirm; the list refreshes from the live event. */
 function DeleteButton({ ns, onError }: { ns: NamespaceOut; onError: (exc: unknown) => void }) {
   const [busy, setBusy] = useState(false);
   const remove = async () => {
-    const name = ns.title ? `"${ns.title}" (${ns.id})` : ns.id;
+    const name = `"${namespaceLabel(ns)}" (${ns.id})`;
     if (!window.confirm(`Delete namespace ${name} with all its agents, rooms and messages? This cannot be undone.`)) return;
     setBusy(true);
     try {
@@ -80,9 +28,92 @@ function DeleteButton({ ns, onError }: { ns: NamespaceOut; onError: (exc: unknow
     }
   };
   return (
-    <button className="danger small" disabled={busy} onClick={remove}>
-      Delete
-    </button>
+    <TrashButton label="Delete namespace" disabled={busy} onClick={remove} />
+  );
+}
+
+/** Lowercase text a filter matches: handle, title, description and tags. */
+function searchText(ns: NamespaceOut): string {
+  return [ns.handle, ns.title, ns.description, ...ns.tags].join(" ").toLowerCase();
+}
+
+/** Tags of one namespace, edited in place: each change is saved at once (PATCH). */
+function RowTags({ ns, known, onError }: { ns: NamespaceOut; known: string[]; onError: (exc: unknown) => void }) {
+  const [busy, setBusy] = useState(false);
+  const save = async (tags: string[]) => {
+    setBusy(true);
+    try {
+      await opsApi.updateNamespace(ns.id, { tags });
+    } catch (exc) {
+      onError(exc);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <TagEditor tags={ns.tags} known={known} disabled={busy} onChange={save} />;
+}
+
+function NamespaceRow({
+  ns,
+  known,
+  now,
+  open,
+  onToggle,
+  onError,
+}: {
+  ns: NamespaceOut;
+  known: string[];
+  now: number;
+  open: boolean;
+  onToggle: () => void;
+  onError: (exc: unknown) => void;
+}) {
+  const link = href({ page: "ns", ns: ns.id, section: "agents" });
+  return (
+    <>
+      <tr className={open ? "ns-row open" : "ns-row"}>
+        <td className="ns-handle">
+          <button type="button" className="handle-toggle" aria-expanded={open} title={open ? "collapse" : "expand"} onClick={onToggle}>
+            <code>{ns.handle || ns.id}</code>
+            <span className="expander">{open ? "▾" : "▸"}</span>
+          </button>
+        </td>
+        <td className="ns-main">
+          <div className="ns-line">
+            <a className="ns-title-link" href={link} title={ns.title || `id ${ns.id}`}>
+              {ns.title || <span className="muted">(no title)</span>}
+            </a>
+            {!open && ns.description && (
+              <span className="ns-desc" title={ns.description}>
+                {ns.description}
+              </span>
+            )}
+          </div>
+        </td>
+        <td title={ns.created_at}>{relativeTime(ns.created_at, now)}</td>
+        <td title={`${ns.active_agents} active of ${ns.agents} agents`}>
+          <span className={ns.active_agents > 0 ? "ok" : "muted"}>{ns.active_agents}</span>
+          <span className="muted">/{ns.agents}</span>
+        </td>
+        <td>{ns.rooms}</td>
+        <td>{ns.messages}</td>
+        <td className="row-actions">
+          <CopyRefButton text={`${ns.handle || ns.id} (${ns.id})`} label="Copy handle and id" />
+          <DeleteButton ns={ns} onError={onError} />
+        </td>
+      </tr>
+      {open && (
+        <tr className="ns-details">
+          <td></td>
+          <td colSpan={6}>
+            <div className="ns-desc-full">{ns.description || <span className="muted">(no description)</span>}</div>
+            <div className="row wrap">
+              <RowTags ns={ns} known={known} onError={onError} />
+            </div>
+          </td>
+        </tr>
+      )}
+    </>
   );
 }
 
@@ -90,19 +121,45 @@ export function NamespacesPage() {
   const { globalVersion } = useLive();
   const now = useNow();
   const { data, error } = useAsync(() => opsApi.namespaces(), [], globalVersion);
-  const [created, setCreated] = useState<CreateNamespaceResponse | null>(null);
-  const [deleteError, setDeleteError] = useState<unknown>(null);
+  const [creating, setCreating] = useState(false);
+  const [filter, setFilter] = useState("");
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const [rowError, setRowError] = useState<unknown>(null);
+  // Newest first; ISO times sort as text.
+  const all = [...(data ?? [])].sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const known = [...new Set(all.flatMap((ns) => ns.tags))].sort();
+  const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = all.filter((ns) => words.every((w) => searchText(ns).includes(w)));
+  const toggle = (id: string) =>
+    setOpen((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
   return (
     <div className="page">
       <h2>Namespaces</h2>
-      {created ? <JoinCode created={created} onClose={() => setCreated(null)} /> : <CreateNamespace onCreated={setCreated} />}
+      <div className="row toolbar">
+        <button type="button" className="add-button" title="new namespace" aria-label="new namespace" onClick={() => setCreating(true)}>
+          +
+        </button>
+        <input
+          className="grow"
+          type="search"
+          value={filter}
+          placeholder="filter: title, description, tags"
+          onChange={(e) => setFilter(e.target.value)}
+        />
+      </div>
+      {creating && <CreateNamespaceDialog known={known} onClose={() => setCreating(false)} />}
       <ErrorBox error={error} />
-      <ErrorBox error={deleteError} onClose={() => setDeleteError(null)} />
+      <ErrorBox error={rowError} onClose={() => setRowError(null)} />
       <table className="table">
         <thead>
           <tr>
+            <th>handle</th>
             <th>title</th>
-            <th>id</th>
             <th>created</th>
             <th title="active / total, humans and revoked agents not counted">agents</th>
             <th>rooms</th>
@@ -111,30 +168,21 @@ export function NamespacesPage() {
           </tr>
         </thead>
         <tbody>
-          {(data ?? []).map((ns) => (
-            <tr key={ns.id}>
-              <td>{ns.title || <span className="muted">-</span>}</td>
-              <td>
-                <a href={href({ page: "ns", ns: ns.id, section: "agents" })}>
-                  <code>{ns.id}</code>
-                </a>
-              </td>
-              <td title={ns.created_at}>{relativeTime(ns.created_at, now)}</td>
-              <td title={`${ns.active_agents} active of ${ns.agents} agents`}>
-                <span className={ns.active_agents > 0 ? "ok" : "muted"}>{ns.active_agents}</span>
-                <span className="muted">/{ns.agents}</span>
-              </td>
-              <td>{ns.rooms}</td>
-              <td>{ns.messages}</td>
-              <td>
-                <DeleteButton ns={ns} onError={setDeleteError} />
-              </td>
-            </tr>
+          {shown.map((ns) => (
+            <NamespaceRow
+              key={ns.id}
+              ns={ns}
+              known={known}
+              now={now}
+              open={open.has(ns.id)}
+              onToggle={() => toggle(ns.id)}
+              onError={setRowError}
+            />
           ))}
-          {data && data.length === 0 && (
+          {data && shown.length === 0 && (
             <tr>
               <td colSpan={7} className="muted">
-                no namespaces yet
+                {all.length === 0 ? "no namespaces yet" : "no namespace matches the filter"}
               </td>
             </tr>
           )}
