@@ -11,6 +11,7 @@
 
 import logging
 import re
+from datetime import datetime
 
 from aichat_protocol import models as wire
 from aichat_protocol.errors import ErrorCode
@@ -36,9 +37,9 @@ from ..security import (
 )
 from ..store.base import Store
 from .access import live_guests
-from .context import Ctx, now
+from .context import HUB_AUDIT, Ctx, now
 from .guests import Guests
-from .ops import OpsService
+from .ops import OpsService, read_audit
 
 log = logging.getLogger("aichat")
 
@@ -119,11 +120,11 @@ class PeopleService:
     async def add_person(self, op: Operator, req: wire.CreatePersonRequest) -> wire.CreatePersonResponse:
         _require_main(op)
         name, key_name = check_person_name(req.name), check_name(req.key_name, "key name")
-        key = await self.create(name, key_name)
+        key = await self.create(name, key_name, op.name)
         log.info("operator %s added person %s", op.name, name)
         return wire.CreatePersonResponse(name=name, key_name=key_name, key=key)
 
-    async def create(self, name: str, key_name: str) -> str:
+    async def create(self, name: str, key_name: str, actor: str) -> str:
         """Add the person with one key. Used by the API and by `aichat-server person add`.
         A new person never inherits what an old person of the same name left behind."""
         async with self.store.tx():
@@ -131,6 +132,7 @@ class PeopleService:
                 await self._clean_slate(name)
             await self.store.people.add(Person(name=name, created_at=now()))
             key = await add_key(self.store, name, key_name)
+        await self.ctx.hub_audit(actor, "person.add", name, detail=f"key {key_name}")
         return key
 
     async def reset_person_keys(
@@ -155,7 +157,15 @@ class PeopleService:
         for namespace in await self.store.namespaces.list():
             if namespace.owner == name:
                 await self.ctx.audit(namespace.id, actor, "person.key_reset", name, detail=key_name)
+        await self.ctx.hub_audit(actor, "person.key_reset", name, detail=f"new key {key_name}")
         return key
+
+    async def hub_audit(
+        self, op: Operator, limit: int, since: datetime | None, until: datetime | None
+    ) -> list[wire.AuditOut]:
+        """The main key's own log: people added, reset, removed; migration commands."""
+        _require_main(op)
+        return await read_audit(self.store, HUB_AUDIT, limit, since, until)
 
     async def remove_person(self, op: Operator, name: str) -> None:
         _require_main(op)
@@ -176,13 +186,16 @@ class PeopleService:
         await self.ctx.notifier.publish(person_topic(name))
         # From here on nothing new can be made for ``name`` (require_person), so one
         # pass over the namespaces finds everything. If it stops, run remove again.
+        deleted = 0
         for namespace in await self.store.namespaces.list():
             if namespace.owner == name:
                 await self.ops.remove_namespace(namespace)
+                deleted += 1
             else:
                 await self.guests.revoke_all(namespace.id, name, actor)
         await self._drop_invitations(name, actor)
         await self.store.events.delete_global_for_owner(name)
+        await self.ctx.hub_audit(actor, "person.remove", name, detail=f"{deleted} namespace(s) deleted")
 
     async def _clean_slate(self, name: str) -> None:
         if await self._leftovers(name):

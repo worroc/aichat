@@ -120,3 +120,14 @@ def test_remove_of_an_owner_asks_for_the_name(db, capsys, monkeypatch):
     monkeypatch.setattr("builtins.input", lambda _: "bob")
     run(["person", "remove", "bob"])
     assert "removed bob" in capsys.readouterr().out
+
+
+def test_cli_actions_are_in_the_main_key_audit(db, capsys):
+    run(["person", "add", "bob"])
+    asyncio.run(_legacy_namespaces(db))
+    run(["namespace", "set-owner", "--unowned", "bob"])
+    rows = _ops(db, OP_KEY, "/ops/audit").json()
+    assert [(r["actor"], r["action"], r["detail"]) for r in rows] == [
+        ("server-cli", "person.add", "key default"),
+        ("server-cli", "namespace.set_owner", "2 namespace(s)"),
+    ]

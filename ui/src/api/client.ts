@@ -324,6 +324,9 @@ export const opsApi = {
   messages: (ns: string, q: MessageQuery) => ops<MessagesPage>("GET", `/ns/${seg(ns)}/messages${query({ ...q })}`),
   questions: (ns: string, limit = 100) => ops<MessageOut[]>("GET", `/ns/${seg(ns)}/questions${query({ limit })}`),
   pointers: (ns: string) => ops<PointerOut[]>("GET", `/ns/${seg(ns)}/pointers`),
+  // Main key only: its own log (people, migration). since/until as below.
+  hubAudit: (limit = 200, since?: string, until?: string) =>
+    ops<AuditOut[]>("GET", `/audit${query({ limit, since, until })}`),
   // since/until: ISO times; until is not included
   audit: (ns: string, limit = 200, since?: string, until?: string) =>
     ops<AuditOut[]>("GET", `/ns/${seg(ns)}/audit${query({ limit, since, until })}`),

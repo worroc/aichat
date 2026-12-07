@@ -22,7 +22,7 @@ from .service.namespaces import resolve
 from .service.people import check_name, check_person_name
 from .store import keeps_data, make_store
 
-MAIN_ACTOR = "main"
+CLI_ACTOR = "server-cli"  # who did it, in the audit logs
 
 
 class CliError(Exception):
@@ -95,14 +95,14 @@ async def _with_services(action: Callable[[Services], Awaitable[None]]) -> None:
 
 async def _add(services: Services, args: argparse.Namespace) -> None:
     name, key_name = check_person_name(args.name), check_name(args.key_name, "key name")
-    key = await services.people.create(name, key_name)
+    key = await services.people.create(name, key_name, CLI_ACTOR)
     print(f"operator key {key_name!r} of {name} (shown once; give it over a private channel):\n{key}")
     print("they put it in ~/.config/aichat/operator_key or $AICHAT_OPERATOR_KEY; the hub keeps only its hash")
 
 
 async def _reset(services: Services, args: argparse.Namespace) -> None:
     key_name = check_name(args.key_name, "key name")
-    key = await services.people.reset_keys(check_person_name(args.name), key_name, "server-cli")
+    key = await services.people.reset_keys(check_person_name(args.name), key_name, CLI_ACTOR)
     print(f"all old keys of {args.name} are deleted; their namespaces stay.")
     print(f"new operator key {key_name!r} of {args.name} (shown once; give it over a private channel):\n{key}")
 
@@ -122,7 +122,7 @@ async def _remove(services: Services, args: argparse.Namespace) -> None:
         print("with every agent, room and message. Lost keys? Use `person reset` instead.")
         if input(f"type {args.name} to remove: ").strip() != args.name:
             raise CliError("not removed")
-    await services.people.remove(args.name, MAIN_ACTOR)
+    await services.people.remove(args.name, CLI_ACTOR)
     print(f"removed {args.name}: keys, owned namespaces, guests and open invitations")
 
 
@@ -165,6 +165,7 @@ async def _import_one(services: Services, digest: str, person: str, key_name: st
         if await store.people.get(person) is None:
             await store.people.add(Person(name=person, created_at=now()))
         await store.operator_keys.add(OperatorKey(hash=digest, person=person, name=key_name, created_at=now()))
+    await services.ctx.hub_audit(CLI_ACTOR, "person.import_legacy", person, detail=f"key {key_name}")
     return True
 
 
@@ -183,6 +184,8 @@ async def _set_owner(services: Services, args: argparse.Namespace) -> None:
     async with store.tx():
         for namespace in targets:
             await store.namespaces.replace(replace(namespace, owner=person))
+    if targets:  # a count, no titles: the main key sees no namespace
+        await services.ctx.hub_audit(CLI_ACTOR, "namespace.set_owner", person, detail=f"{len(targets)} namespace(s)")
     for namespace in targets:
         print(f"{namespace.handle or namespace.id} ({namespace.title or 'untitled'}) -> {person}")
     if not targets:

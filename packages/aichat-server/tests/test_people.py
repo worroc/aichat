@@ -231,3 +231,21 @@ async def test_main_key_sees_namespace_counts_people_do_not(hub, client):
     assert counts["ari"] == 2
     for p in (await client.get("/ops/people", headers=ari)).json():
         assert p.get("namespaces") is None
+
+
+async def test_main_key_has_its_own_audit(hub, client):
+    ari = await hub.person("ari")
+    made = await client.post("/ops/namespaces", json={"admin_name": "main", "provider": "claude"}, headers=ari)
+    await client.post("/ops/people/ari/reset", headers=MAIN)
+    await client.delete("/ops/people/ari", headers=MAIN)
+    rows = (await client.get("/ops/audit", headers=MAIN)).json()
+    got = [(r["actor"], r["action"], r["target"]) for r in rows if r["target"] == "ari"]
+    assert got == [("main", "person.add", "ari"), ("main", "person.key_reset", "ari"), ("main", "person.remove", "ari")]
+    assert rows[-1]["detail"] == "1 namespace(s) deleted"
+    title = made.json()["title"]
+    assert not title or all(title not in r["detail"] for r in rows)  # no namespace content
+    assert all("aic_op_" not in r["detail"] for r in rows)  # never a key
+    assert code_of(await client.get("/ops/audit", headers=hub.op)) == "forbidden"
+    future = await client.get("/ops/audit", params={"since": "2999-01-01T00:00:00"}, headers=MAIN)
+    assert future.json() == []
+    assert code_of(await client.get("/ops/ns/hub/audit", headers=hub.op)) == "not_found"

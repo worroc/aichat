@@ -16,6 +16,11 @@ def now() -> datetime:
     return datetime.now(UTC)
 
 
+# The audit "namespace" of the main key's actions. Namespace ids are UUIDs, so it never clashes,
+# and no namespace route can reach it: only GET /ops/audit (main key) reads it.
+HUB_AUDIT = "hub"
+
+
 @dataclass
 class Ctx:
     store: Store
@@ -43,6 +48,10 @@ class Ctx:
             ts=now(), ns=ns, actor=actor, action=action, target=target, msg_id=msg_id, detail=detail
         )
         await self.store.audit.add(ns, entry)
+
+    async def hub_audit(self, actor: str, action: str, target: str = "", detail: str = "") -> None:
+        """The main key's own log (people, migration). Names and counts only: no namespace content."""
+        await self.audit(HUB_AUDIT, actor, action, target, detail=detail)
 
     async def emit(self, ns: str | None, type_: str, data: dict[str, Any]) -> None:
         await self.store.events.add(ns, type_, data)

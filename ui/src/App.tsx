@@ -18,20 +18,26 @@ import { PeoplePage } from "./pages/PeoplePage";
 
 /** The main key manages people only: no namespaces, no live stream. */
 function MainKeyApp({ onLogout }: { onLogout: () => void }) {
+  const route = useRoute();
+  const people: Route = { page: "people" };
   return (
     <div className="app">
       <header className="topbar">
         <span className="brand">aichat operator</span>
-        <span className="muted">main key</span>
+        <TopLink route={people} current={route.page === "audit" ? route : people}>
+          People
+        </TopLink>
+        <TopLink route={{ page: "audit" }} current={route}>
+          Audit
+        </TopLink>
         <span className="grow" />
+        <span className="muted">main key</span>
         <button className="link" onClick={onLogout}>
           sign out
         </button>
       </header>
       <div className="ns-layout no-sidebar">
-        <main className="content">
-          <PeoplePage />
-        </main>
+        <main className="content">{route.page === "audit" ? <AuditPage hub /> : <PeoplePage />}</main>
       </div>
     </div>
   );

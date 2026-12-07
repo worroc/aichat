@@ -25,6 +25,7 @@ from ..domain import (
 )
 from ..notify import OPS_TOPIC, events_topic, reader_topic
 from ..security import Operator, Principal
+from ..store.base import Store
 from .access import NsView, OpsAccess, label, shared_with
 from .common import CommonRoom
 from .context import Ctx
@@ -244,17 +245,7 @@ class OpsService:
     ) -> list[wire.AuditOut]:
         """The newest ``limit`` entries with since <= time < until; a time without a zone is UTC."""
         ns = (await self.access.owner_view(op, ns_ref)).id
-        since, until = _utc(since), _utc(until)
-        if since is not None and until is not None and since >= until:
-            raise invalid("since must be before until")
-        entries = await self.store.audit.list(ns, limit, since, until)
-        return [
-            wire.AuditOut(
-                ts=e.ts, actor=e.actor, action=e.action, target=e.target,
-                msg_id=e.msg_id, detail=e.detail,
-            )
-            for e in entries
-        ]
+        return await read_audit(self.store, ns, limit, since, until)
 
     async def backfill_common(self, op: Operator, ns_ref: str | None) -> list[wire.CommonBackfillOut]:
         """Create the ``common`` room where it is missing and add every live agent (not guests).
@@ -389,3 +380,19 @@ def _utc(value: datetime | None) -> datetime | None:
     if value is None or value.tzinfo is not None:
         return value
     return value.replace(tzinfo=UTC)
+
+
+async def read_audit(
+    store: Store, ns: str, limit: int, since: datetime | None, until: datetime | None
+) -> list[wire.AuditOut]:
+    """One audit log, newest ``limit`` in [since, until), oldest first. No access check."""
+    since, until = _utc(since), _utc(until)
+    if since is not None and until is not None and since >= until:
+        raise invalid("since must be before until")
+    entries = await store.audit.list(ns, limit, since, until)
+    return [
+        wire.AuditOut(
+            ts=e.ts, actor=e.actor, action=e.action, target=e.target, msg_id=e.msg_id, detail=e.detail,
+        )
+        for e in entries
+    ]

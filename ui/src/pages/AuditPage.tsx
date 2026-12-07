@@ -9,7 +9,7 @@ import { useAsync } from "../lib/useAsync";
 
 interface Entry {
   entry: AuditOut;
-  ns: NamespaceOut;
+  ns: NamespaceOut | null; // null: the main key's own log
 }
 
 const LIMIT = 500; // per namespace
@@ -41,6 +41,12 @@ const PRESETS: { label: string; range: () => Range }[] = [
   { label: "all", range: () => ({ from: "", to: "" }) },
 ];
 
+/** The main key's own log: no namespace. */
+async function loadHubAudit(range: Range): Promise<Entry[]> {
+  const rows = await opsApi.hubAudit(LIMIT, dayStart(range.from), dayStart(range.to, 1));
+  return rows.reverse().map((entry) => ({ entry, ns: null }));
+}
+
 /** One request per namespace I own (the hub keeps an audit log per namespace). */
 async function loadAudit(range: Range): Promise<Entry[]> {
   const since = dayStart(range.from);
@@ -58,37 +64,29 @@ async function loadAudit(range: Range): Promise<Entry[]> {
 }
 
 function matches({ entry, ns }: Entry, text: string): boolean {
-  const hay = [
-    ns.handle,
-    ns.title,
-    entry.actor,
-    entry.action,
-    entry.target,
-    entry.detail,
-  ].join(" ");
+  const hay = [ns?.handle, ns?.title, entry.actor, entry.action, entry.target, entry.detail].join(" ");
   return hay.toLowerCase().includes(text.toLowerCase());
 }
 
-export function AuditPage() {
+/** `hub`: the main key's own log (people, migration); else the logs of my namespaces. */
+export function AuditPage({ hub = false }: { hub?: boolean }) {
   const { globalVersion } = useLive();
   const [range, setRange] = useState<Range>(() => PRESETS[1].range());
   const audit = useAsync(
-    () => loadAudit(range),
-    [range.from, range.to],
+    () => (hub ? loadHubAudit(range) : loadAudit(range)),
+    [hub, range.from, range.to],
     globalVersion,
   );
   const [filter, setFilter] = useState("");
   const bad = Boolean(range.from && range.to && range.from > range.to);
-  const rows = (audit.data ?? []).filter(
-    (e) => !filter.trim() || matches(e, filter.trim()),
-  );
+  const rows = (audit.data ?? []).filter((e) => !filter.trim() || matches(e, filter.trim()));
   return (
     <div className="page">
       <h2>Audit</h2>
       <p className="muted">
-        What happened in your namespaces: rooms, agents, invitations (sent,
-        cancelled, accepted, declined), guests. Up to 500 entries per namespace,
-        the newest in the range.
+        {hub
+          ? "What the main key did: people added, keys reset, people removed, and the migration commands on the VM. Names and counts only."
+          : "What happened in your namespaces: rooms, agents, invitations (sent, cancelled, accepted, declined), guests. Up to 500 entries per namespace, the newest in the range."}
       </p>
       <div className="row wrap">
         <label className="small">
@@ -110,12 +108,7 @@ export function AuditPage() {
           />
         </label>
         {PRESETS.map((p) => (
-          <button
-            key={p.label}
-            type="button"
-            className="link small"
-            onClick={() => setRange(p.range())}
-          >
+          <button key={p.label} type="button" className="link small" onClick={() => setRange(p.range())}>
             {p.label}
           </button>
         ))}
@@ -132,7 +125,7 @@ export function AuditPage() {
         <thead>
           <tr>
             <th>time</th>
-            <th>namespace</th>
+            {!hub && <th>namespace</th>}
             <th>actor</th>
             <th>action</th>
             <th>target</th>
@@ -143,11 +136,13 @@ export function AuditPage() {
           {rows.map(({ entry, ns }, i) => (
             <tr key={i}>
               <td title={fullTime(entry.ts)}>{relativeTime(entry.ts)}</td>
-              <td>
-                <a href={href({ page: "ns", ns: ns.id, section: "audit" })}>
-                  <code>{ns.handle}</code>
-                </a>
-              </td>
+              {ns && (
+                <td>
+                  <a href={href({ page: "ns", ns: ns.id, section: "audit" })}>
+                    <code>{ns.handle}</code>
+                  </a>
+                </td>
+              )}
               <td>{entry.actor}</td>
               <td>
                 <code>{entry.action}</code>

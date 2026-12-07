@@ -62,6 +62,7 @@ OTHER_ROUTES = {
     ("GET", "/ops/people"): "test_people.py::test_main_key_adds_and_lists_people",
     ("POST", "/ops/people"): "test_people.py::test_only_the_main_key_adds_or_removes_people",
     ("DELETE", "/ops/people/{name}"): "test_invitations.py::test_person_removal",
+    ("GET", "/ops/audit"): "test_people.py::test_main_key_has_its_own_audit",
     ("POST", "/ops/people/{name}/reset"): "test_people.py::test_main_key_resets_keys_namespaces_stay",
     ("GET", "/ops/me/keys"): "test_people.py::test_own_keys_add_list_remove",
     ("POST", "/ops/me/keys"): "test_people.py::test_own_keys_add_list_remove",

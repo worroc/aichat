@@ -184,6 +184,18 @@ async def add_person(req: wire.CreatePersonRequest, op: OperatorCaller, services
     return await services.people.add_person(op, req)
 
 
+@router.get("/audit", response_model=list[wire.AuditOut])
+async def hub_audit(
+    op: OperatorCaller,
+    services: ServicesDep,
+    limit: Limit = 200,
+    since: datetime | None = None,
+    until: datetime | None = None,
+):
+    """Main key only: its own log (people added, reset, removed; migration commands)."""
+    return await services.people.hub_audit(op, limit, since, until)
+
+
 @router.post("/people/{name}/reset", response_model=wire.CreatePersonResponse)
 async def reset_person_keys(
     name: str, op: OperatorCaller, services: ServicesDep, req: wire.ResetPersonKeysRequest | None = None
