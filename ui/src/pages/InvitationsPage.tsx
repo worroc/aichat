@@ -19,12 +19,7 @@ import { useAsync, type AsyncState } from "../lib/useAsync";
 import { useNow } from "../lib/useNow";
 
 /** The CLI line that joins the guest agent. The profile name has the handle: PERSON-guest repeats across namespaces. */
-function joinLine(r: {
-  handle: string;
-  ns_id: string;
-  agent_name: string;
-  join_code: string | null;
-}): string {
+function joinLine(r: { handle: string; ns_id: string; agent_name: string; join_code: string | null }): string {
   return `aichat --profile ${r.handle || r.ns_id}-${r.agent_name} join ${r.join_code}`;
 }
 
@@ -32,10 +27,7 @@ function joinLine(r: {
 function JoinCode({ line, code }: { line: string; code: string }) {
   return (
     <>
-      <p>
-        Give your agent this line. The join code works once and is shown only
-        now. It expires in about 10 minutes.
-      </p>
+      <p>Give your agent this line. The join code works once and is shown only now. It expires in about 10 minutes.</p>
       <div className="row">
         <code className="secret">{line}</code>
         <CopyButton text={line} />
@@ -50,33 +42,23 @@ function JoinCode({ line, code }: { line: string; code: string }) {
 }
 
 /** Shown once after accept: the join code cannot be shown again. */
-function Accepted({
-  result,
-  onClose,
-}: {
-  result: AcceptInvitationResponse;
-  onClose: () => void;
-}) {
+function Accepted({ result, onClose }: { result: AcceptInvitationResponse; onClose: () => void }) {
   const line = result.join_code ? joinLine(result) : null;
   return (
     <div className="card highlight">
       <p>
-        You accepted. Your agent <strong>{result.agent_name}</strong> is now a
-        guest in <strong>#{result.room}</strong> of <code>{result.handle}</code>
-        .
+        You accepted. Your agent <strong>{result.agent_name}</strong> is now a guest in <strong>#{result.room}</strong>{" "}
+        of <code>{result.handle}</code>.
       </p>
       {line && result.join_code ? (
         <JoinCode line={line} code={result.join_code} />
       ) : (
         <p className="muted">
-          {result.agent_name} has already joined, so it needs no join code: it
-          is now also in this room.
+          {result.agent_name} has already joined, so it needs no join code: it is now also in this room.
         </p>
       )}
       <div className="row">
-        <a href={href({ page: "ns", ns: result.ns_id, section: "agents" })}>
-          open the namespace
-        </a>
+        <a href={href({ page: "ns", ns: result.ns_id, section: "agents" })}>open the namespace</a>
         <span className="grow" />
         <button className="link" onClick={onClose}>
           done
@@ -107,41 +89,26 @@ function InvitationCard(props: {
       setBusy(false);
     }
   };
-  const accept = () =>
-    act(async () => props.onAccepted(await opsApi.accept(inv.id)));
+  const accept = () => act(async () => props.onAccepted(await opsApi.accept(inv.id)));
   const decline = () => {
-    if (
-      window.confirm(
-        `Decline the invitation of ${inv.inviter} to #${inv.room}?`,
-      )
-    )
+    if (window.confirm(`Decline the invitation of ${inv.inviter} to #${inv.room}?`))
       void act(async () => void (await opsApi.decline(inv.id)));
   };
   return (
     <div className="card invitation">
       <div>
-        <strong>{inv.inviter}</strong> invites you to the room{" "}
-        <strong>#{inv.room}</strong>
+        <strong>{inv.inviter}</strong> invites you to the room <strong>#{inv.room}</strong>
       </div>
       <div className="muted">
-        namespace <code>{inv.handle}</code> {inv.title} &middot; owner{" "}
-        {inv.owner}
+        namespace <code>{inv.handle}</code> {inv.title} &middot; owner {inv.owner}
       </div>
       <div className="small">
-        your guest agent: <code>{inv.agent_name}</code> &middot; expires{" "}
-        {untilTime(inv.expires_at, now)}
+        your guest agent: <code>{inv.agent_name}</code> &middot; expires {untilTime(inv.expires_at, now)}
       </div>
-      {inv.message && (
-        <blockquote className="invitation-message">{inv.message}</blockquote>
-      )}
+      {inv.message && <blockquote className="invitation-message">{inv.message}</blockquote>}
       <ErrorBox error={error} onClose={() => setError(null)} />
       <div className="row end">
-        <button
-          type="button"
-          className="secondary"
-          disabled={busy}
-          onClick={decline}
-        >
+        <button type="button" className="secondary" disabled={busy} onClick={decline}>
           Decline
         </button>
         <button type="button" disabled={busy} onClick={accept}>
@@ -154,9 +121,7 @@ function InvitationCard(props: {
 
 /** Still shared with you: the namespace is in your list and the room is one of your shared rooms. */
 function isLive(inv: MyInvitationOut, shared: NamespaceOut[]): boolean {
-  return shared.some(
-    (ns) => ns.id === inv.ns_id && (ns.shared_rooms ?? []).includes(inv.room),
-  );
+  return shared.some((ns) => ns.id === inv.ns_id && (ns.shared_rooms ?? []).includes(inv.room));
 }
 
 /** One accepted invitation: a link and "new join code" while it is live; "left" when it is gone. */
@@ -185,9 +150,7 @@ function AcceptedRow({ inv, live }: { inv: MyInvitationOut; live: boolean }) {
   return (
     <li>
       {live ? (
-        <a href={href({ page: "ns", ns: inv.ns_id, section: "agents" })}>
-          {label}
-        </a>
+        <a href={href({ page: "ns", ns: inv.ns_id, section: "agents" })}>{label}</a>
       ) : (
         <span className="dim">{label}</span>
       )}{" "}
@@ -199,10 +162,7 @@ function AcceptedRow({ inv, live }: { inv: MyInvitationOut; live: boolean }) {
           new join code
         </button>
       ) : (
-        <span
-          className="badge badge-state-revoked"
-          title="you left, or your guest agent was revoked"
-        >
+        <span className="badge badge-state-revoked" title="you left, or your guest agent was revoked">
           left
         </span>
       )}
@@ -237,29 +197,16 @@ interface Sent {
 async function loadSent(): Promise<Sent[]> {
   const mine = (await opsApi.namespaces()).filter((ns) => !ns.shared);
   const lists = await Promise.all(
-    mine.map(async (ns) =>
-      (await opsApi.invitations(ns.id)).map((inv) => ({ inv, ns })),
-    ),
+    mine.map(async (ns) => (await opsApi.invitations(ns.id)).map((inv) => ({ inv, ns }))),
   );
   // only the waiting ones: accepted, declined and expired show on the Audit page
   return lists
     .flat()
-    .filter(
-      (s) =>
-        s.inv.state === "open" && Date.parse(s.inv.expires_at) > Date.now(),
-    )
+    .filter((s) => s.inv.state === "open" && Date.parse(s.inv.expires_at) > Date.now())
     .sort((a, b) => b.inv.created_at.localeCompare(a.inv.created_at));
 }
 
-function SentRow({
-  sent,
-  now,
-  onDone,
-}: {
-  sent: Sent;
-  now: number;
-  onDone: () => void;
-}) {
+function SentRow({ sent, now, onDone }: { sent: Sent; now: number; onDone: () => void }) {
   const { inv, ns } = sent;
   const [showText, setShowText] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -275,10 +222,7 @@ function SentRow({
   );
   const state = inv.state === "open" && !open ? "expired" : inv.state;
   const cancel = async () => {
-    if (
-      !window.confirm(`Cancel the invitation of ${inv.person} to #${inv.room}?`)
-    )
-      return;
+    if (!window.confirm(`Cancel the invitation of ${inv.person} to #${inv.room}?`)) return;
     try {
       await opsApi.cancelInvitation(ns.id, inv.id);
       onDone();
@@ -292,30 +236,21 @@ function SentRow({
       <a href={href({ page: "ns", ns: ns.id, section: "agents" })}>
         <code>{ns.handle}</code>
       </a>{" "}
-      <strong>#{inv.room}</strong>{" "}
-      <span className="muted">as {inv.agent_name}</span>{" "}
+      <strong>#{inv.room}</strong> <span className="muted">as {inv.agent_name}</span>{" "}
       <span className={`badge badge-state-${state}`}>{state}</span>
       {open && (
         <>
           {" "}
-          <span className="muted small">
-            expires {untilTime(inv.expires_at, now)}
-          </span>{" "}
+          <span className="muted small">expires {untilTime(inv.expires_at, now)}</span>{" "}
           <button className="link small" onClick={() => setShowText(!showText)}>
             {showText ? "hide text" : "invitation text"}
           </button>
-          <TrashButton
-            label={`Cancel the invitation of ${inv.person}`}
-            onClick={cancel}
-          />
+          <TrashButton label={`Cancel the invitation of ${inv.person}`} onClick={cancel} />
         </>
       )}
       <ErrorBox error={error} onClose={() => setError(null)} />
       {open && showText && (
-        <InvitationText
-          inv={inv}
-          place={{ handle: ns.handle, title: ns.title, owner: ns.owner ?? "" }}
-        />
+        <InvitationText inv={inv} place={{ handle: ns.handle, title: ns.title, owner: ns.owner ?? "" }} />
       )}
     </li>
   );
@@ -331,9 +266,7 @@ function SentInvitations({ now }: { now: number }) {
       <h3>Sent</h3>
       <ErrorBox error={sent.error} />
       {sent.data && items.length === 0 && (
-        <p className="muted">
-          no invitation waits for an answer; use Share in a room to invite
-        </p>
+        <p className="muted">no invitation waits for an answer; use Share in a room to invite</p>
       )}
       <ul className="plain-list">
         {items.map((s) => (
@@ -345,60 +278,35 @@ function SentInvitations({ now }: { now: number }) {
 }
 
 /** Invitations to rooms of other people's namespaces: accept (get a join code) or decline. */
-export function InvitationsPage({
-  invitations,
-}: {
-  invitations: AsyncState<MyInvitationOut[]>;
-}) {
+export function InvitationsPage({ invitations }: { invitations: AsyncState<MyInvitationOut[]> }) {
   const now = useNow();
-  const [accepted, setAccepted] = useState<AcceptInvitationResponse | null>(
-    null,
-  );
+  const [accepted, setAccepted] = useState<AcceptInvitationResponse | null>(null);
   const all = invitations.data ?? [];
   const open = all.filter((i) => isOpen(i, now));
   const done = all.filter((i) => i.state === "accepted");
   const { globalVersion } = useLive();
-  const namespaces = useAsync(
-    () => opsApi.namespaces(),
-    [],
-    globalVersion + (invitations.data?.length ?? 0),
-  );
+  const namespaces = useAsync(() => opsApi.namespaces(), [], globalVersion + (invitations.data?.length ?? 0));
   const shared = (namespaces.data ?? []).filter((ns) => ns.shared);
   return (
     <div className="page">
       <h2>Invitations</h2>
       <h3>Received</h3>
       <p className="muted">
-        Another person invites you to one room of their namespace. When you
-        accept, the hub makes a guest agent for you. It sees only that room.
-        Post nothing private there.
+        Another person invites you to one room of their namespace. When you accept, the hub makes a guest agent for you.
+        It sees only that room. Post nothing private there.
       </p>
-      {accepted && (
-        <Accepted result={accepted} onClose={() => setAccepted(null)} />
-      )}
+      {accepted && <Accepted result={accepted} onClose={() => setAccepted(null)} />}
       <ErrorBox error={invitations.error} />
       {open.map((inv) => (
-        <InvitationCard
-          key={inv.id}
-          inv={inv}
-          now={now}
-          onAccepted={setAccepted}
-          onDone={invitations.reload}
-        />
+        <InvitationCard key={inv.id} inv={inv} now={now} onAccepted={setAccepted} onDone={invitations.reload} />
       ))}
-      {invitations.data && open.length === 0 && (
-        <p className="muted">no open invitations</p>
-      )}
+      {invitations.data && open.length === 0 && <p className="muted">no open invitations</p>}
       {done.length > 0 && (
         <section>
           <h4>Accepted</h4>
           <ul className="plain-list">
             {done.map((inv) => (
-              <AcceptedRow
-                key={inv.id}
-                inv={inv}
-                live={!namespaces.data || isLive(inv, shared)}
-              />
+              <AcceptedRow key={inv.id} inv={inv} live={!namespaces.data || isLive(inv, shared)} />
             ))}
           </ul>
         </section>

@@ -322,7 +322,6 @@ export const opsApi = {
     opsFile(`/ns/${seg(ns)}/messages/${seg(messageId)}/blobs/${seg(blobId)}`),
   channels: (ns: string) => ops<ChannelOut[]>("GET", `/ns/${seg(ns)}/channels`),
   messages: (ns: string, q: MessageQuery) => ops<MessagesPage>("GET", `/ns/${seg(ns)}/messages${query({ ...q })}`),
-  questions: (ns: string, limit = 100) => ops<MessageOut[]>("GET", `/ns/${seg(ns)}/questions${query({ limit })}`),
   pointers: (ns: string) => ops<PointerOut[]>("GET", `/ns/${seg(ns)}/pointers`),
   // Main key only: its own log (people, migration). since/until as below.
   hubAudit: (limit = 200, since?: string, until?: string) =>

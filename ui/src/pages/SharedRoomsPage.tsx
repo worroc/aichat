@@ -25,8 +25,7 @@ async function loadSharedRooms(): Promise<SharedRoom[]> {
     namespaces.map(async (ns) => {
       const incoming = Boolean(ns.shared);
       const rooms = (await opsApi.channels(ns.id)).filter(
-        (c) =>
-          c.kind === "room" && (incoming || (c.shared_with ?? []).length > 0),
+        (c) => c.kind === "room" && (incoming || (c.shared_with ?? []).length > 0),
       );
       return rooms.map((room) => ({ ns, room, incoming }));
     }),
@@ -36,14 +35,7 @@ async function loadSharedRooms(): Promise<SharedRoom[]> {
 
 function matches(item: SharedRoom, text: string): boolean {
   const { ns, room } = item;
-  const hay = [
-    room.name,
-    ns.handle,
-    ns.title,
-    ns.description,
-    ns.owner,
-    ...(room.shared_with ?? []),
-  ].join(" ");
+  const hay = [room.name, ns.handle, ns.title, ns.description, ns.owner, ...(room.shared_with ?? [])].join(" ");
   return hay.toLowerCase().includes(text.toLowerCase());
 }
 
@@ -53,39 +45,27 @@ function SharedRoomRow({ item }: { item: SharedRoom }) {
   return (
     <li className="shared-room">
       <div className="row wrap">
-        <a
-          className="shared-room-name"
-          href={href({ page: "channel", ns: ns.id, channelId: room.id })}
-        >
+        <a className="shared-room-name" href={href({ page: "channel", ns: ns.id, channelId: room.id })}>
           #{room.name}
         </a>
         {incoming ? (
-          <span
-            className="shared-mark"
-            title="a room of another person's namespace; you are a guest"
-          >
+          <span className="shared-mark" title="a room of another person's namespace; you are a guest">
             shared by {ns.owner}
           </span>
         ) : (
-          <span
-            className="shared-mark"
-            title="your room; these people have a guest in it"
-          >
+          <span className="shared-mark" title="your room; these people have a guest in it">
             shared with {people.join(", ")}
           </span>
         )}
         <span className="muted small">
-          {room.messages} message{room.messages === 1 ? "" : "s"} &middot;{" "}
-          {room.members.length} member
+          {room.messages} message{room.messages === 1 ? "" : "s"} &middot; {room.members.length} member
           {room.members.length === 1 ? "" : "s"}
         </span>
       </div>
       <div className="small">
         <code>{ns.handle}</code> <strong>{ns.title}</strong>
       </div>
-      {ns.description && (
-        <div className="muted small shared-room-desc">{ns.description}</div>
-      )}
+      {ns.description && <div className="muted small shared-room-desc">{ns.description}</div>}
     </li>
   );
 }
@@ -95,15 +75,13 @@ export function SharedRoomsPage() {
   const { globalVersion } = useLive();
   const rooms = useAsync(loadSharedRooms, [], globalVersion);
   const [filter, setFilter] = useState("");
-  const items = (rooms.data ?? []).filter(
-    (r) => !filter.trim() || matches(r, filter.trim()),
-  );
+  const items = (rooms.data ?? []).filter((r) => !filter.trim() || matches(r, filter.trim()));
   return (
     <div className="page">
       <h2>Shared rooms</h2>
       <p className="muted">
-        Rooms you share with other people, and rooms they share with you.
-        Everyone in a shared room reads all of it: post nothing private there.
+        Rooms you share with other people, and rooms they share with you. Everyone in a shared room reads all of it:
+        post nothing private there.
       </p>
       <div className="row">
         <input
@@ -114,10 +92,7 @@ export function SharedRoomsPage() {
       </div>
       <ErrorBox error={rooms.error} />
       {rooms.data && rooms.data.length === 0 && (
-        <p className="muted">
-          no shared rooms yet. Share a room from its page, or accept an
-          invitation.
-        </p>
+        <p className="muted">no shared rooms yet. Share a room from its page, or accept an invitation.</p>
       )}
       <ul className="plain-list shared-rooms">
         {items.map((item) => (

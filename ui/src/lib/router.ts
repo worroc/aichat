@@ -2,7 +2,7 @@
 // which forwards paths like /rooms and /dm to the API server.
 import { useEffect, useState } from "react";
 
-export type Section = "agents" | "questions" | "pointers" | "audit";
+export type Section = "agents" | "pointers" | "audit";
 
 export type Route =
   | { page: "namespaces" }
@@ -18,7 +18,7 @@ export type Route =
   // Direct chat link: opens the DM of the UI's human with this agent (made for links from sessions).
   | { page: "chat"; ns: string; name: string };
 
-const SECTIONS: Section[] = ["agents", "questions", "pointers", "audit"];
+const SECTIONS: Section[] = ["agents", "pointers", "audit"]; // an old #/ns/X/questions link opens agents
 
 export function parseHash(hash: string): Route {
   const parts = hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);

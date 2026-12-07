@@ -1,22 +1,13 @@
 import { useState } from "react";
-import {
-  opsApi,
-  PERSON_NAME_PATTERN,
-  type CreatePersonResponse,
-} from "../api/client";
+import { opsApi, PERSON_NAME_PATTERN, type CreatePersonResponse } from "../api/client";
 import { ErrorBox } from "../components/ErrorBox";
 import { NewSecret } from "../components/NewSecret";
 import { TrashButton } from "../components/TrashButton";
 import { useAsync } from "../lib/useAsync";
 
-const NAME_HELP =
-  "a-z, 0-9, '_', '.', '-'; max 32; starts with a letter or digit";
+const NAME_HELP = "a-z, 0-9, '_', '.', '-'; max 32; starts with a letter or digit";
 
-function AddPerson({
-  onCreated,
-}: {
-  onCreated: (r: CreatePersonResponse) => void;
-}) {
+function AddPerson({ onCreated }: { onCreated: (r: CreatePersonResponse) => void }) {
   const [name, setName] = useState("");
   const [keyName, setKeyName] = useState("default");
   const [busy, setBusy] = useState(false);
@@ -26,9 +17,7 @@ function AddPerson({
     setBusy(true);
     setError(null);
     try {
-      onCreated(
-        await opsApi.addPerson(name.trim(), keyName.trim() || "default"),
-      );
+      onCreated(await opsApi.addPerson(name.trim(), keyName.trim() || "default"));
       setName("");
     } catch (exc) {
       setError(exc);
@@ -40,12 +29,7 @@ function AddPerson({
     <form className="card row wrap" onSubmit={submit}>
       <label>
         name{" "}
-        <input
-          value={name}
-          pattern={PERSON_NAME_PATTERN}
-          title={NAME_HELP}
-          onChange={(e) => setName(e.target.value)}
-        />
+        <input value={name} pattern={PERSON_NAME_PATTERN} title={NAME_HELP} onChange={(e) => setName(e.target.value)} />
       </label>
       <label>
         first key name{" "}
@@ -66,10 +50,7 @@ function AddPerson({
 
 /** Ask before a remove. With namespaces, the name must be typed: they are deleted forever. */
 function confirmRemove(name: string, owned: number): boolean {
-  if (owned === 0)
-    return window.confirm(
-      `Remove ${name}? Their keys stop working at once. They own no namespace.`,
-    );
+  if (owned === 0) return window.confirm(`Remove ${name}? Their keys stop working at once. They own no namespace.`);
   const text =
     `${name} owns ${owned} namespace${owned === 1 ? "" : "s"}. Removing ${name} deletes ` +
     `${owned === 1 ? "it" : "all of them"} FOREVER, with every agent, room and message. This cannot be undone.\n\n` +
@@ -77,12 +58,7 @@ function confirmRemove(name: string, owned: number): boolean {
   return window.prompt(text)?.trim() === name;
 }
 
-function RemoveButton(props: {
-  name: string;
-  owned: number;
-  onDone: () => void;
-  onError: (exc: unknown) => void;
-}) {
+function RemoveButton(props: { name: string; owned: number; onDone: () => void; onError: (exc: unknown) => void }) {
   const { name, onDone, onError } = props;
   const [busy, setBusy] = useState(false);
   const remove = async () => {
@@ -97,9 +73,7 @@ function RemoveButton(props: {
       setBusy(false);
     }
   };
-  return (
-    <TrashButton label={`Remove ${name}`} disabled={busy} onClick={remove} />
-  );
+  return <TrashButton label={`Remove ${name}`} disabled={busy} onClick={remove} />;
 }
 
 function ResetButton(props: {
@@ -148,17 +122,15 @@ export function PeoplePage() {
     <div className="page">
       <h2>People</h2>
       <p className="muted">
-        Each person signs in with their own key and sees only their own
-        namespaces. The main key manages people only: it sees no namespace. Lost
-        keys? Use <strong>reset key</strong>, not remove: remove deletes
-        everything the person owns.
+        Each person signs in with their own key and sees only their own namespaces. The main key manages people only: it
+        sees no namespace. Lost keys? Use <strong>reset key</strong>, not remove: remove deletes everything the person
+        owns.
       </p>
       {created ? (
         <NewSecret
           title={
             <>
-              Key <strong>{created.key_name}</strong> of{" "}
-              <strong>{created.name}</strong>. Give it to them over a private
+              Key <strong>{created.key_name}</strong> of <strong>{created.name}</strong>. Give it to them over a private
               channel.
             </>
           }
@@ -184,17 +156,8 @@ export function PeoplePage() {
               <td>{p.name}</td>
               <td>{p.namespaces ?? 0}</td>
               <td className="row-actions">
-                <ResetButton
-                  name={p.name}
-                  onDone={onCreated}
-                  onError={setActionError}
-                />{" "}
-                <RemoveButton
-                  name={p.name}
-                  owned={p.namespaces ?? 0}
-                  onDone={list.reload}
-                  onError={setActionError}
-                />
+                <ResetButton name={p.name} onDone={onCreated} onError={setActionError} />{" "}
+                <RemoveButton name={p.name} owned={p.namespaces ?? 0} onDone={list.reload} onError={setActionError} />
               </td>
             </tr>
           ))}

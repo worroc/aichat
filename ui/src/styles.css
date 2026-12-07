@@ -1121,3 +1121,20 @@ button.icon-button.copy.done {
   max-width: 48rem;
   white-space: pre-wrap;
 }
+button.outline {
+  background: transparent;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  padding: 0.2rem 0.7rem;
+}
+button.outline:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+.shared-icon {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 0.3rem;
+  color: var(--shared);
+  vertical-align: middle;
+}

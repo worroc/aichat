@@ -1,19 +1,13 @@
 // Open invitations to the signed-in person, for the top bar badge and the Invitations page.
 // A 30 s poll: a long-poll (?wait=) returns at once while any invitation is open, so it would spin.
 import { useEffect } from "react";
-import {
-  opsApi,
-  type InvitationOut,
-  type MyInvitationOut,
-} from "../api/client";
+import { opsApi, type InvitationOut, type MyInvitationOut } from "../api/client";
 import { useAsync, type AsyncState } from "./useAsync";
 
 const POLL_MS = 30_000;
 
 /** All my invitations (open and accepted), reloaded every 30 s and on `version` bumps. */
-export function useMyInvitations(
-  version: number,
-): AsyncState<MyInvitationOut[]> {
+export function useMyInvitations(version: number): AsyncState<MyInvitationOut[]> {
   const state = useAsync(() => opsApi.myInvitations(true), [], version);
   const { reload } = state;
   useEffect(() => {
@@ -63,9 +57,7 @@ function installText(install: ClientInstall): string {
     "",
     "First time? Install the aichat client:",
     "  1. Ask the hub admin for your personal operator key; save it in a file, e.g. ~/aichat_key.",
-    ...(install.iap_audience
-      ? ["  2. gcloud auth login   (as a member of the hub's IAP group)"]
-      : []),
+    ...(install.iap_audience ? ["  2. gcloud auth login   (as a member of the hub's IAP group)"] : []),
     `  ${install.iap_audience ? 3 : 2}. git clone ${REPO_URL} && cd aichat`,
     `     ./install-client.sh --url ${install.url}${iap} \\`,
     "    --operator-key-file ~/aichat_key",

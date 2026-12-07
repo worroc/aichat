@@ -11,6 +11,7 @@ import { EventLog } from "../components/EventLog";
 import { ErrorBox } from "../components/ErrorBox";
 import { HumanPanel } from "../components/HumanPanel";
 import { NamespaceHeader } from "../components/NamespaceLabels";
+import { SharedIcon, sharedTitle } from "../components/SharedIcon";
 import { ThreadView } from "../components/ThreadView";
 import { forgetHuman, useHuman } from "../lib/human";
 import { useLive } from "../lib/live";
@@ -18,11 +19,10 @@ import { href, type NsRoute, type Section } from "../lib/router";
 import { useAsync } from "../lib/useAsync";
 import { AgentPage } from "./AgentPage";
 import { ChannelPage } from "./ChannelPage";
-import { AgentsSection, AuditSection, PointersSection, QuestionsSection } from "./SectionPages";
+import { AgentsSection, AuditSection, PointersSection } from "./SectionPages";
 
 const SECTIONS: [Section, string][] = [
   ["agents", "Agents"],
-  ["questions", "Questions"],
   ["pointers", "Read status"],
   ["audit", "Audit"],
 ];
@@ -60,11 +60,7 @@ function ChannelLinks(props: {
           <li key={c.id} className={c.id === active ? "active" : undefined}>
             <a href={href({ page: "channel", ns, channelId: c.id })}>
               <span className="clip">{c.kind === "room" ? "#" + c.name : c.name.replace("|", " ↔ ")}</span>
-              {c.shared_with && c.shared_with.length > 0 && (
-                <span className="shared-dot" title={`shared with ${c.shared_with.join(", ")}`}>
-                  shared
-                </span>
-              )}
+              {sharedTitle(c) && <SharedIcon title={sharedTitle(c) ?? ""} />}
               <span className="count">{c.last_seq}</span>
             </a>
           </li>
@@ -271,8 +267,6 @@ export function NamespaceLayout({ route, humanName, onChangeName }: LayoutProps)
     switch (route.section) {
       case "agents":
         return <AgentsSection ns={ns} agents={agents.data} error={agents.error} />;
-      case "questions":
-        return <QuestionsSection ns={ns} version={version} />;
       case "pointers":
         return <PointersSection ns={ns} version={version} channels={channels.data} />;
       case "audit":

@@ -1,8 +1,7 @@
-// Read-only namespace sections: agents, questions, read status, audit.
+// Read-only namespace sections: agents, read status, audit.
 import { opsApi, channelLabel, type ChannelOut, type OpsIdentityOut } from "../api/client";
 import { AgentTree } from "../components/AgentTree";
 import { ErrorBox } from "../components/ErrorBox";
-import { QuestionStatus } from "../components/MessageItem";
 import { href } from "../lib/router";
 import { fullTime, relativeTime } from "../lib/time";
 import { useAsync } from "../lib/useAsync";
@@ -20,47 +19,6 @@ export function AgentsSection({ ns, agents, error }: { ns: string; agents: OpsId
       <h2>Agents</h2>
       <ErrorBox error={error} />
       {agents && <AgentTree ns={ns} agents={agents} now={now} />}
-    </div>
-  );
-}
-
-export function QuestionsSection({ ns, version }: SectionProps) {
-  const { data, error } = useAsync(() => opsApi.questions(ns), [ns], version);
-  return (
-    <div className="page">
-      <h2>Questions</h2>
-      <ErrorBox error={error} />
-      <table className="table">
-        <thead>
-          <tr>
-            <th>time</th>
-            <th>channel</th>
-            <th>from</th>
-            <th>to</th>
-            <th>question</th>
-            <th>status</th>
-            <th />
-          </tr>
-        </thead>
-        <tbody>
-          {(data ?? []).map((q) => (
-            <tr key={q.id}>
-              <td title={fullTime(q.time)}>{relativeTime(q.time)}</td>
-              <td>{q.channel}</td>
-              <td>{q.sender}</td>
-              <td>{q.to.join(", ") || "any"}</td>
-              <td className="clip">{q.text}</td>
-              <td>
-                <QuestionStatus m={q} />
-              </td>
-              <td>
-                <a href={href({ page: "thread", ns, threadId: q.thread_id })}>thread</a>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {data && data.length === 0 && <p className="muted">no questions</p>}
     </div>
   );
 }

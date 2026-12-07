@@ -173,9 +173,8 @@ export function ChannelPage({ ns, channelId, channel, agents, human, version, ow
         <header className="channel-head">
           <div className="row wrap">
             <h2>{title}</h2>
-            {channel && <SharedLine channel={channel} />}
-            <span className="grow" />
             {owner && channel && isRoom && <RoomSharing ns={ns} channel={channel} invitations={invitations} />}
+            {channel && <SharedLine channel={channel} />}
           </div>
           {channel?.owner && (
             <div className="shared-warning small">
