@@ -1109,17 +1109,24 @@ button.icon-button.copy.done {
   word-break: normal;
   font-size: 0.85em;
 }
+.shared-rooms {
+  font-size: 1.1rem;
+}
 .shared-rooms > li {
-  padding: 0.5rem 0;
+  padding: 0.7rem 0;
   border-bottom: 1px solid var(--border);
+}
+.shared-rooms .small {
+  font-size: 0.95em; /* the page's small text stays readable */
 }
 .shared-room-name {
   font-weight: 600;
-  font-size: 1.05em;
+  font-size: 1.3em;
 }
 .shared-room-desc {
-  max-width: 48rem;
+  max-width: 56rem;
   white-space: pre-wrap;
+  margin-top: 0.2rem;
 }
 button.outline {
   background: transparent;
@@ -1137,4 +1144,20 @@ button.outline:hover:not(:disabled) {
   margin-left: 0.3rem;
   color: var(--shared);
   vertical-align: middle;
+}
+.room-tree > li {
+  padding: 0.35rem 0;
+}
+.room-tree-name {
+  font-weight: 600;
+  font-size: 1.1em;
+}
+.room-tree-members {
+  margin: 0.15rem 0 0 0.9rem;
+}
+.room-tree-members > li {
+  padding: 0.1rem 0;
+}
+h2.section-gap {
+  margin-top: 2rem; /* a second section on a page: clear space above, like the first one has */
 }

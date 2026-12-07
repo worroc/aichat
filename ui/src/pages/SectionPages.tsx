@@ -1,6 +1,7 @@
 // Read-only namespace sections: agents, read status, audit.
 import { opsApi, channelLabel, type ChannelOut, type OpsIdentityOut } from "../api/client";
 import { AgentTree } from "../components/AgentTree";
+import { RoomTree } from "../components/RoomTree";
 import { ErrorBox } from "../components/ErrorBox";
 import { href } from "../lib/router";
 import { fullTime, relativeTime } from "../lib/time";
@@ -12,13 +13,22 @@ interface SectionProps {
   version: number;
 }
 
-export function AgentsSection({ ns, agents, error }: { ns: string; agents: OpsIdentityOut[] | null; error: unknown }) {
+export function AgentsSection(props: {
+  ns: string;
+  agents: OpsIdentityOut[] | null;
+  error: unknown;
+  channels: ChannelOut[] | null;
+}) {
+  const { ns, agents, error } = props;
   const now = useNow();
+  const rooms = (props.channels ?? []).filter((c) => c.kind === "room");
   return (
     <div className="page">
       <h2>Agents</h2>
       <ErrorBox error={error} />
       {agents && <AgentTree ns={ns} agents={agents} now={now} />}
+      <h2 className="section-gap">Rooms</h2>
+      {agents && props.channels && <RoomTree ns={ns} rooms={rooms} agents={agents} />}
     </div>
   );
 }

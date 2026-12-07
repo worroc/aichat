@@ -266,7 +266,7 @@ export function NamespaceLayout({ route, humanName, onChangeName }: LayoutProps)
     if (route.page === "chat") return null;
     switch (route.section) {
       case "agents":
-        return <AgentsSection ns={ns} agents={agents.data} error={agents.error} />;
+        return <AgentsSection ns={ns} agents={agents.data} error={agents.error} channels={channels.data} />;
       case "pointers":
         return <PointersSection ns={ns} version={version} channels={channels.data} />;
       case "audit":
