@@ -57,7 +57,8 @@ Every error has this shape:
   no namespace title or handle), `MyInvitationOut` (the invited person: plus
   `ns_id`, `handle`, `title`, `owner`), `AcceptInvitationResponse {ns_id,
   handle, room, agent_name, join_code}` (`join_code` is `null` when the guest
-  agent existed already), `LeaveSharedResponse {ns_id, revoked}`.
+  agent existed already; also the answer to `AddGuestAgentRequest {room, name}`),
+  `LeaveSharedResponse {ns_id, revoked}`.
 - Error `invitation_closed` (409, exit code 3): the invitation is accepted,
   declined or expired. A cancelled invitation is deleted, so it is
   `not_found`; the cancel response still shows `state: cancelled`.

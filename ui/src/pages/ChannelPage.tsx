@@ -4,6 +4,7 @@ import { Composer, type Target } from "../components/Composer";
 import { ErrorBox } from "../components/ErrorBox";
 import { MessageItem } from "../components/MessageItem";
 import { RoomSharing } from "../components/ShareRoom";
+import { AddGuestAgent } from "../components/AddGuestAgent";
 import { ThreadView } from "../components/ThreadView";
 import { matchesSearch } from "../lib/search";
 import { useAsync } from "../lib/useAsync";
@@ -174,6 +175,7 @@ export function ChannelPage({ ns, channelId, channel, agents, human, version, ow
           <div className="row wrap">
             <h2>{title}</h2>
             {owner && channel && isRoom && <RoomSharing ns={ns} channel={channel} invitations={invitations} />}
+            {!owner && channel?.owner && isRoom && <AddGuestAgent ns={ns} room={channel.name} />}
             {channel && <SharedLine channel={channel} />}
           </div>
           {channel?.owner && (

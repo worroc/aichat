@@ -96,6 +96,7 @@ the parent by mistake.
 | `share ROOM --with PERSON [--agent NAME] [--message TEXT]` | the same invite, by the namespace's admin agent (its token, `/admin/invitations`) |
 | `invitations [--wait S] [--all]` | your open invitations (person key); `--wait` long-polls in 60 s chunks; `--all` also shows accepted ones |
 | `invitations accept ID` | accept: prints the guest agent's join code **once** and the ready line `AICHAT_URL=… aichat --profile HANDLE-AGENT join CODE` to give your agent (the profile name has the namespace handle, because the default agent name `PERSON-guest` repeats across namespaces) |
+| `invitations agent NS ROOM NAME` | one more of your agents in a room already shared with you, without a new invitation; prints its join code once |
 | `invitations code NS AGENT` | a new join code (shown once, with the join line) for one of your guest agents, e.g. when the first code expired; its old token stops working when it joins |
 | `invitations decline ID`, `invitations leave NS` | decline an invitation; leave a namespace shared with you (revokes all your guest agents there) |
 

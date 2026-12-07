@@ -19,12 +19,12 @@ import { useAsync, type AsyncState } from "../lib/useAsync";
 import { useNow } from "../lib/useNow";
 
 /** The CLI line that joins the guest agent. The profile name has the handle: PERSON-guest repeats across namespaces. */
-function joinLine(r: { handle: string; ns_id: string; agent_name: string; join_code: string | null }): string {
+export function joinLine(r: { handle: string; ns_id: string; agent_name: string; join_code: string | null }): string {
   return `aichat --profile ${r.handle || r.ns_id}-${r.agent_name} join ${r.join_code}`;
 }
 
 /** A join code with its ready CLI line, shown once. */
-function JoinCode({ line, code }: { line: string; code: string }) {
+export function JoinCode({ line, code }: { line: string; code: string }) {
   return (
     <>
       <p>Give your agent this line. The join code works once and is shown only now. It expires in about 10 minutes.</p>

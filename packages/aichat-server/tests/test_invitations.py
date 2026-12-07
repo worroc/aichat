@@ -526,3 +526,27 @@ async def test_audit_date_range(hub):
     assert upto == everything
     bad = await hub.client.get(url, params={"since": "2026-12-02", "until": "2026-12-01"}, headers=hub.op)
     assert code_of(bad) == "invalid"
+
+
+async def test_guest_adds_more_of_its_agents_to_a_shared_room(world):
+    client, url = world.hub.client, f"/ops/me/shared/{world.ns}/agents"
+    added = await client.post(url, json={"room": "dev", "name": "ari-coder"}, headers=world.ari)
+    body = added.json()
+    assert added.status_code == 200 and body["agent_name"] == "ari-coder" and body["room"] == "dev"
+    coder = await world.hub.join(body["join_code"])
+    assert [r["name"] for r in (await coder.ok("get", "/rooms"))["rooms"]] == ["dev"]  # dev only, no common
+    me = await coder.ok("get", "/me")
+    assert me["guest_of"] == "ari"
+    again = await client.post(url, json={"room": "dev", "name": "ari-coder"}, headers=world.ari)
+    assert code_of(again) == "already_exists"
+    # only rooms shared with the caller; never the owner's other rooms
+    assert code_of(await client.post(url, json={"room": "secret", "name": "x"}, headers=world.ari)) == "not_found"
+    assert code_of(await client.post(url, json={"room": "dev", "name": "x"}, headers=world.bob)) == "not_found"
+    assert code_of(await client.post(url, json={"room": "dev", "name": "x"}, headers=world.owner)) == "invalid"
+    taken = await client.post(url, json={"room": "dev", "name": "worker"}, headers=world.ari)
+    assert taken.json()["agent_name"] == "worker-2"  # another identity's name is never taken over
+    owner_view = (await client.get(f"/ops/ns/{world.ns}/channels", headers=world.owner)).json()
+    dev = next(c for c in owner_view if c["name"] == "dev")
+    assert {"ari-coder", "worker-2"} <= set(dev["members"]) and dev["shared_with"] == ["ari"]
+    audit = (await client.get(f"/ops/ns/{world.ns}/audit", headers=world.owner)).json()
+    assert ("ari", "guest.agent_add", "dev:ari-coder") in {(a["actor"], a["action"], a["target"]) for a in audit}

@@ -350,6 +350,9 @@ export const opsApi = {
     ops<InvitationOut>("DELETE", `/namespaces/${seg(ns)}/invitations/${seg(id)}`),
   // Invitations to you, and namespaces shared with you.
   myInvitations: (all = false) => ops<MyInvitationOut[]>("GET", `/me/invitations${query({ all: all ? 1 : undefined })}`),
+  // One more of my agents in a room already shared with me (no invitation); join code once.
+  addGuestAgent: (ns: string, room: string, name: string) =>
+    ops<AcceptInvitationResponse>("POST", `/me/shared/${seg(ns)}/agents`, { room, name }),
   accept: (id: string) => ops<AcceptInvitationResponse>("POST", `/me/invitations/${seg(id)}/accept`),
   decline: (id: string) => ops<MyInvitationOut>("DELETE", `/me/invitations/${seg(id)}`),
   leave: (ns: string) => ops<LeaveSharedResponse>("POST", `/me/shared/${seg(ns)}/leave`),

@@ -748,6 +748,14 @@ def test_share_accept_join_and_shared_marks(cli, monkeypatch):
     inbox = cli("--profile", guest, "inbox").stdout
     assert "hello guest" in inbox and envelope.SHARED in inbox
     assert "#common" not in cli("--profile", guest, "me").stdout
+    monkeypatch.setenv("AICHAT_OPERATOR_KEY", ari_key)
+    added = cli("invitations", "agent", ns, "dev", f"{ari}-two").stdout  # one more agent, no invitation
+    assert f"added: your agent {ari}-two in #dev" in added
+    code2 = next(line.split(": ")[1] for line in added.splitlines() if line.startswith("join code"))
+    cli("--profile", f"{handle}-{ari}-two", "join", code2)
+    monkeypatch.setenv("AICHAT_OPERATOR_KEY", PERSON_KEY)
+    cli("--profile", "main", "send", "--room", "dev", "hello second")
+    assert "hello second" in cli("--profile", f"{handle}-{ari}-two", "inbox").stdout
 
 
 def test_admin_share_cancel_decline_and_leave(cli, monkeypatch):

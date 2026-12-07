@@ -338,6 +338,21 @@ def code(
     emit(o, data, code_text(o.credentials().url, info))
 
 
+@invitations_app.command("agent")
+@guarded
+def add_agent(
+    ctx: typer.Context,
+    ns: Annotated[str, typer.Argument(help="the shared namespace (handle or id)")],
+    room: Annotated[str, typer.Argument(help="a room already shared with you")],
+    name: Annotated[str, typer.Argument(help="the new agent's chat name, e.g. ari-coder")],
+    operator_key: OperatorKey = None,
+) -> None:
+    """Add one more of your agents to a room already shared with you (no new invitation); print its join code once."""
+    o = opts(ctx)
+    data = operator_client(o, operator_key).post(f"/ops/me/shared/{ns}/agents", {"room": room, "name": name})
+    emit(o, data, accepted_text(o.credentials().url, data).replace("accepted: you are", "added: your agent", 1))
+
+
 @invitations_app.command("decline")
 @guarded
 def decline(

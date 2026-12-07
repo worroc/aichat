@@ -216,6 +216,13 @@ class CreateAgentResponse(BaseModel):
     depends_on: list[str] = Field(default_factory=list)
 
 
+class AddGuestAgentRequest(BaseModel):
+    """One more of my agents in a room another person shared with me."""
+
+    room: str
+    name: str
+
+
 class RejoinResponse(BaseModel):
     name: str
     join_code: str

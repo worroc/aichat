@@ -327,6 +327,40 @@ class InvitationService:
         return wire.LeaveSharedResponse(ns_id=view.id, revoked=revoked)
 
 
+    async def add_agent(
+        self, op: Operator, ns_ref: str, req: wire.AddGuestAgentRequest
+    ) -> wire.AcceptInvitationResponse:
+        """One more guest agent of the caller in a room already shared with it: no new
+        invitation. It never gets more than the owner shared (only the caller's shared rooms)."""
+        person = _person(op)
+        view = await self.ops_access.view(op, ns_ref)
+        if view.owner:
+            raise invalid("you own this namespace; add agents with aichat agent spawn")
+        room = await self._room(view.id, req.room)
+        if room.id not in view.rooms:
+            raise not_found("room")
+        async with self.store.tx():
+            await require_person(self.store, person)
+            identities = {i.name: i for i in await self.store.identities.list(view.id)}
+            name, exists = pick_agent_name(identities, person, normalize(req.name))
+            if exists and await self.store.memberships.get(view.id, room.id, name) is not None:
+                raise DomainError(ErrorCode.ALREADY_EXISTS, f"{name} is already in #{room.name}")
+            code = await self._accept_code(view.id, name, person, identities.get(name))
+            joined = await self.store.messages.last_seq(view.id, room.id)
+            await self.store.memberships.add(view.id, Membership(
+                ns=view.id, channel_id=room.id, name=name, joined_seq=joined,
+                joined_event=await self.store.events.last_seq(),
+            ))
+        await self.guests.sync_seat(view.id, person)
+        await self.ctx.audit(view.id, person, "guest.agent_add", f"{room.name}:{name}")
+        if not exists:
+            await self.ctx.emit(view.id, "agent_created", {"name": name, "parent": None})
+        await self.ctx.emit(view.id, "member_added", {"room": room.name, "name": name})
+        await self.ctx.notifier.publish(person_topic(person))
+        return wire.AcceptInvitationResponse(
+            ns_id=view.id, handle=view.namespace.handle, room=room.name, agent_name=name, join_code=code,
+        )
+
     async def guest_code(self, op: Operator, ns_ref: str, name: str) -> wire.RejoinResponse:
         """A fresh join code for one of the caller's own live guest agents in a namespace
         shared with it (its first code expired, or its session lost the token)."""

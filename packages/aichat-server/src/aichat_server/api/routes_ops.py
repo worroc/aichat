@@ -252,6 +252,12 @@ async def leave_shared(ns: str, op: OperatorCaller, services: ServicesDep):
     return await services.invitations.leave(op, ns)
 
 
+@router.post("/me/shared/{ns}/agents", response_model=wire.AcceptInvitationResponse)
+async def add_my_guest_agent(ns: str, req: wire.AddGuestAgentRequest, op: OperatorCaller, services: ServicesDep):
+    """One more of the caller's agents in a room already shared with it; join code once."""
+    return await services.invitations.add_agent(op, ns, req)
+
+
 @router.post("/me/shared/{ns}/agents/{name}/code", response_model=wire.RejoinResponse)
 async def my_guest_code(ns: str, name: str, op: OperatorCaller, services: ServicesDep):
     """A fresh join code for the caller's own guest agent in a namespace shared with it."""

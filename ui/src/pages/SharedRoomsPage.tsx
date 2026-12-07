@@ -1,6 +1,7 @@
 // All shared rooms in one flat list: rooms other people share with me, and my rooms shared with others.
 // The namespace is only a label on each room (handle, title, description).
 import { useState } from "react";
+import { AddGuestAgent } from "../components/AddGuestAgent";
 import { opsApi, type ChannelOut, type NamespaceOut } from "../api/client";
 import { ErrorBox } from "../components/ErrorBox";
 import { useLive } from "../lib/live";
@@ -61,6 +62,7 @@ function SharedRoomRow({ item }: { item: SharedRoom }) {
           {room.messages} message{room.messages === 1 ? "" : "s"} &middot; {room.members.length} member
           {room.members.length === 1 ? "" : "s"}
         </span>
+        {incoming && <AddGuestAgent ns={ns.id} room={room.name} link />}
       </div>
       <div className="small">
         <code>{ns.handle}</code> <strong>{ns.title}</strong>
