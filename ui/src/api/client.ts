@@ -43,6 +43,10 @@ export interface NamespaceOut {
   active_agents: number;
   rooms: number;
   messages: number;
+  owner?: string; // the person who owns it
+  shared_with?: string[]; // owner view: people with a guest in one of its rooms
+  shared?: boolean; // true: shared with you by another person (guest view, counts are 0, no tags)
+  shared_rooms?: string[]; // guest view: the rooms shared with you
 }
 
 export interface CreateNamespaceRequest {
@@ -86,6 +90,7 @@ export interface OpsIdentityOut {
   resume_template: string | null;
   cwd?: string | null; // the dir it was started in
   command?: string | null; // the command it was started with ({bootstrap} not filled)
+  guest_of?: string | null; // a guest: the person it belongs to
 }
 
 export interface ChannelOut {
@@ -96,6 +101,8 @@ export interface ChannelOut {
   history: History;
   messages: number;
   last_seq: number;
+  shared_with?: string[]; // rooms: people with a live guest member
+  owner?: string; // "" in the owner's view; the owner's name in a guest's view
 }
 
 export interface MessageOut {
@@ -119,6 +126,7 @@ export interface MessageOut {
   amended_at: string | null;
   sender_machine?: string | null;
   metadata?: MessageMetadata | null;
+  shared?: boolean; // in a room with guests of another person
 }
 
 export interface MessagesPage {
@@ -301,7 +309,7 @@ export interface MessageQuery {
 
 export const opsApi = {
   /** Checks a key without touching the stored one. */
-  checkKey: (key: string) => request<NamespaceOut[]>("GET", "/ops/namespaces", { "X-Operator-Key": key }),
+  checkKey: (key: string) => request<OperatorWhoAmI>("GET", "/ops/whoami", { "X-Operator-Key": key }),
   namespaces: () => ops<NamespaceOut[]>("GET", "/namespaces"),
   createNamespace: (req: CreateNamespaceRequest) => ops<CreateNamespaceResponse>("POST", "/namespaces", req),
   /** `ns`: the namespace id or its handle. */
@@ -316,43 +324,143 @@ export const opsApi = {
   messages: (ns: string, q: MessageQuery) => ops<MessagesPage>("GET", `/ns/${seg(ns)}/messages${query({ ...q })}`),
   questions: (ns: string, limit = 100) => ops<MessageOut[]>("GET", `/ns/${seg(ns)}/questions${query({ limit })}`),
   pointers: (ns: string) => ops<PointerOut[]>("GET", `/ns/${seg(ns)}/pointers`),
-  audit: (ns: string, limit = 200) => ops<AuditOut[]>("GET", `/ns/${seg(ns)}/audit${query({ limit })}`),
+  // since/until: ISO times; until is not included
+  audit: (ns: string, limit = 200, since?: string, until?: string) =>
+    ops<AuditOut[]>("GET", `/ns/${seg(ns)}/audit${query({ limit, since, until })}`),
+  /** Owner: a human named `name`. Guest: the hub picks the name of your guest seat. */
   createHuman: (ns: string, name: string) => ops<HumanResponse>("POST", `/ns/${seg(ns)}/humans`, { name }),
-  // Personal operator keys. Only the main key may add or remove them.
   whoami: () => ops<OperatorWhoAmI>("GET", "/whoami"),
-  operators: () => ops<OperatorOut[]>("GET", "/operators"),
-  createOperator: (name: string) => ops<CreateOperatorResponse>("POST", "/operators", { name }),
-  removeOperator: (name: string) => ops<{ deleted: string }>("DELETE", `/operators/${seg(name)}`),
+  // People: any key lists names; only the main key adds or removes people.
+  people: () => ops<PersonOut[]>("GET", "/people"),
+  addPerson: (name: string, key_name = "default") => ops<CreatePersonResponse>("POST", "/people", { name, key_name }),
+  // Main key only: all old keys of the person stop; one new key, shown once. Namespaces stay.
+  resetPerson: (name: string, key_name = "default") =>
+    ops<CreatePersonResponse>("POST", `/people/${seg(name)}/reset`, { key_name }),
+  removePerson: (name: string) => ops<{ deleted: string }>("DELETE", `/people/${seg(name)}`),
+  // Your own keys (a person's key).
+  keys: () => ops<KeyOut[]>("GET", "/me/keys"),
+  addKey: (name: string) => ops<CreateKeyResponse>("POST", "/me/keys", { name }),
+  removeKey: (name: string) => ops<{ deleted: string }>("DELETE", `/me/keys/${seg(name)}`),
+  // Invitations of one of your namespaces (owner).
+  invitations: (ns: string) => ops<InvitationOut[]>("GET", `/namespaces/${seg(ns)}/invitations`),
+  invite: (ns: string, req: CreateInvitationRequest) => ops<InvitationOut>("POST", `/namespaces/${seg(ns)}/invitations`, req),
+  cancelInvitation: (ns: string, id: string) =>
+    ops<InvitationOut>("DELETE", `/namespaces/${seg(ns)}/invitations/${seg(id)}`),
+  // Invitations to you, and namespaces shared with you.
+  myInvitations: (all = false) => ops<MyInvitationOut[]>("GET", `/me/invitations${query({ all: all ? 1 : undefined })}`),
+  accept: (id: string) => ops<AcceptInvitationResponse>("POST", `/me/invitations/${seg(id)}/accept`),
+  decline: (id: string) => ops<MyInvitationOut>("DELETE", `/me/invitations/${seg(id)}`),
+  leave: (ns: string) => ops<LeaveSharedResponse>("POST", `/me/shared/${seg(ns)}/leave`),
+  /** A new join code for one of your guest agents (shown once; its old token stops on join). */
+  guestCode: (ns: string, agent: string) =>
+    ops<GuestCodeResponse>("POST", `/me/shared/${seg(ns)}/agents/${seg(agent)}/code`),
 };
 
-// --- operator keys ------------------------------------------------------------------
-
-export interface OperatorOut {
-  name: string;
-}
-
-export interface CreateOperatorResponse {
-  name: string;
-  key: string; // shown only in this response
-}
+// --- people, keys, invitations ---------------------------------------------------------
 
 export interface OperatorWhoAmI {
   operator: string; // "main" for the main key, else the person's name
   main: boolean;
+  person: string | null;
+  key: string | null; // the key's name
 }
+
+export interface PersonOut {
+  name: string;
+  namespaces?: number | null; // main key only: how many it owns
+}
+
+export interface CreatePersonResponse {
+  name: string;
+  key_name: string;
+  key: string; // shown only in this response
+}
+
+export interface KeyOut {
+  name: string;
+  created_at: string;
+}
+
+export interface CreateKeyResponse {
+  name: string;
+  key: string; // shown only in this response
+}
+
+export type InvitationState = "open" | "accepted" | "declined" | "cancelled" | "expired";
+
+export interface CreateInvitationRequest {
+  person: string;
+  room: string;
+  agent_name?: string | null;
+  message?: string;
+}
+
+export interface InvitationOut {
+  id: string;
+  room: string;
+  person: string;
+  agent_name: string;
+  message: string;
+  inviter: string;
+  created_at: string;
+  expires_at: string;
+  state: InvitationState;
+}
+
+export interface MyInvitationOut extends InvitationOut {
+  ns_id: string;
+  handle: string;
+  title: string;
+  owner: string;
+}
+
+export interface AcceptInvitationResponse {
+  ns_id: string;
+  handle: string;
+  room: string;
+  agent_name: string;
+  join_code: string | null; // shown once; null when the agent already existed
+}
+
+export interface GuestCodeResponse {
+  name: string;
+  join_code: string;
+}
+
+export interface LeaveSharedResponse {
+  ns_id: string;
+  revoked: string[];
+}
+
+/** Same rule as the server (PERSON_NAME_PATTERN = KEY_NAME_PATTERN). */
+export const PERSON_NAME_PATTERN = "[a-z0-9][a-z0-9_.\\-]{0,31}";
+export const INVITATION_MESSAGE_MAX = 500;
 
 // --- human API (Bearer token of a human identity) -----------------------------------
 
+let onHumanUnauthorized: (token: string) => void = () => {};
+
+/** Called when a human token gets 401: e.g. a guest seat revoked with the person's last guest agent. */
+export function setHumanUnauthorizedHandler(handler: (token: string) => void): void {
+  onHumanUnauthorized = handler;
+}
+
 export function humanApi(token: string) {
   const auth = { Authorization: `Bearer ${token}` };
+  const call = async <T,>(method: string, path: string, body?: unknown): Promise<T> => {
+    try {
+      return await request<T>(method, path, auth, body);
+    } catch (exc) {
+      if (exc instanceof ApiError && exc.status === 401) onHumanUnauthorized(token);
+      throw exc;
+    }
+  };
   return {
-    postRoom: (room: string, req: PostMessageRequest) =>
-      request<PostResponse>("POST", `/rooms/${seg(room)}/messages`, auth, req),
-    postDm: (peer: string, req: PostMessageRequest) => request<PostResponse>("POST", `/dm/${seg(peer)}`, auth, req),
-    pin: (messageId: string, pinned: boolean) =>
-      request<MessageOut>("PUT", `/messages/${seg(messageId)}/pin`, auth, { pinned }),
+    postRoom: (room: string, req: PostMessageRequest) => call<PostResponse>("POST", `/rooms/${seg(room)}/messages`, req),
+    postDm: (peer: string, req: PostMessageRequest) => call<PostResponse>("POST", `/dm/${seg(peer)}`, req),
+    pin: (messageId: string, pinned: boolean) => call<MessageOut>("PUT", `/messages/${seg(messageId)}/pin`, { pinned }),
     answer: (questionId: string, text: string) =>
-      request<PostResponse>("POST", `/questions/${seg(questionId)}/answers`, auth, { text }),
+      call<PostResponse>("POST", `/questions/${seg(questionId)}/answers`, { text }),
   };
 }
 

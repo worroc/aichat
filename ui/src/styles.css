@@ -15,6 +15,8 @@
   --q: #7a4bd1;
   --a: #1f8a4c;
   --info: #5a6b85;
+  --shared: #0f7f8c;
+  --shared-bg: #e3f5f6;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   font-size: 14px;
   line-height: 1.45;
@@ -36,6 +38,8 @@
     --q: #b193f5;
     --a: #4cc27f;
     --info: #9aa7bd;
+    --shared: #4fc4cf;
+    --shared-bg: #15302f;
   }
 }
 
@@ -999,4 +1003,121 @@ button.icon-button.copy.done {
 }
 .word-search-link:hover {
   color: var(--accent);
+}
+
+/* --- people, keys, invitations, shared rooms --------------------------- */
+.topbar .brand {
+  margin-right: 1.2rem;
+}
+.topbar-link.active {
+  font-weight: 600;
+  color: var(--text);
+}
+.topbar strong {
+  margin-right: 0.8rem;
+}
+.count-badge {
+  display: inline-block;
+  min-width: 1.3em;
+  margin-left: 0.3rem;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 0.78em;
+  font-weight: 600;
+  text-align: center;
+}
+.badge-shared {
+  color: var(--shared);
+}
+.shared-mark {
+  color: var(--shared);
+  font-size: 0.85em;
+  white-space: nowrap;
+}
+.shared-dot {
+  margin-left: 0.3rem;
+  color: var(--shared);
+  font-size: 0.75em;
+}
+.shared-group {
+  margin-top: 1.5rem;
+}
+.shared-group h3 {
+  color: var(--shared);
+}
+.shared-row td {
+  background: var(--shared-bg);
+}
+.shared-header {
+  border-left: 3px solid var(--shared);
+}
+.shared-warning {
+  color: var(--shared);
+}
+.sidebar.guest .badge-shared {
+  margin: 0.4rem 0;
+}
+.room-sharing {
+  align-items: center;
+}
+.pending-invite {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  color: var(--muted);
+  font-size: 0.85em;
+}
+.invitation {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  max-width: 40rem;
+}
+.invitation-message {
+  margin: 0.2rem 0;
+  padding-left: 0.6rem;
+  border-left: 3px solid var(--border);
+  white-space: pre-wrap;
+}
+.plain-list {
+  list-style: none;
+  padding: 0;
+}
+.plain-list li {
+  padding: 0.2rem 0;
+}
+.badge-state-open {
+  color: #b7791f;
+}
+.badge-state-accepted {
+  color: var(--ok);
+}
+.badge-state-declined,
+.badge-state-cancelled,
+.badge-state-expired {
+  color: var(--muted);
+}
+.invitation-text {
+  max-width: 44rem;
+  margin: 0.4rem 0;
+}
+.invitation-text pre {
+  margin: 0 0 0.3rem;
+  white-space: pre-wrap;
+  word-break: normal;
+  font-size: 0.85em;
+}
+.shared-rooms > li {
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--border);
+}
+.shared-room-name {
+  font-weight: 600;
+  font-size: 1.05em;
+}
+.shared-room-desc {
+  max-width: 48rem;
+  white-space: pre-wrap;
 }

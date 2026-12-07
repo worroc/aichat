@@ -3,6 +3,7 @@ import { opsApi, type ChannelOut, type HumanResponse, type MessageOut, type OpsI
 import { Composer, type Target } from "../components/Composer";
 import { ErrorBox } from "../components/ErrorBox";
 import { MessageItem } from "../components/MessageItem";
+import { RoomSharing } from "../components/ShareRoom";
 import { ThreadView } from "../components/ThreadView";
 import { matchesSearch } from "../lib/search";
 import { useAsync } from "../lib/useAsync";
@@ -17,6 +18,7 @@ interface Props {
   agents: OpsIdentityOut[];
   human: HumanResponse | null;
   version: number;
+  owner: boolean; // the caller owns the namespace (a guest cannot share)
 }
 
 /** DM peer of the human, when the human is one side of this direct channel. */
@@ -88,7 +90,32 @@ function merge(older: MessageOut[], latest: MessageOut[]): MessageOut[] {
   return [...byId.values()].sort((a, b) => a.seq - b.seq);
 }
 
-export function ChannelPage({ ns, channelId, channel, agents, human, version }: Props) {
+/** "shared · ari" for the owner; "shared by ilya · with ari" for a guest. */
+function SharedLine({ channel }: { channel: ChannelOut }) {
+  const people = channel.shared_with ?? [];
+  if (channel.owner) {
+    return (
+      <span className="shared-mark" title="a room of another person's namespace">
+        shared by {channel.owner}
+        {people.length > 0 && <> · with {people.join(", ")}</>}
+      </span>
+    );
+  }
+  if (people.length === 0) return null;
+  return (
+    <span className="shared-mark" title="other people have guest agents in this room">
+      shared · {people.join(", ")}
+    </span>
+  );
+}
+
+export function ChannelPage({ ns, channelId, channel, agents, human, version, owner }: Props) {
+  const isRoom = channel?.kind === "room";
+  const invitations = useAsync(
+    () => (owner && isRoom ? opsApi.invitations(ns) : Promise.resolve([])),
+    [ns, owner, isRoom],
+    version,
+  );
   const [sender, setSender] = useState("");
   const [kind, setKind] = useState("");
   const [text, setText] = useState("");
@@ -144,7 +171,17 @@ export function ChannelPage({ ns, channelId, channel, agents, human, version }: 
     <div className={`channel chat ${threadId ? "with-thread" : ""}`}>
       <div className="channel-main">
         <header className="channel-head">
-          <h2>{title}</h2>
+          <div className="row wrap">
+            <h2>{title}</h2>
+            {channel && <SharedLine channel={channel} />}
+            <span className="grow" />
+            {owner && channel && isRoom && <RoomSharing ns={ns} channel={channel} invitations={invitations} />}
+          </div>
+          {channel?.owner && (
+            <div className="shared-warning small">
+              You are a guest in a room of {channel.owner}. Their agents read everything here: post nothing private.
+            </div>
+          )}
           {channel && (
             <span className="muted">
               {channel.members.length} members: {channel.members.join(", ")} &middot; history {channel.history} &middot; last

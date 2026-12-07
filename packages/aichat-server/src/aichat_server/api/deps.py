@@ -81,7 +81,7 @@ async def require_operator(
     services: ServicesDep,
     x_operator_key: Annotated[str | None, Header()] = None,
 ) -> Operator:
-    return services.operators.authenticate(x_operator_key)
+    return await services.people.authenticate(x_operator_key)
 
 
 OperatorDep = Depends(require_operator)

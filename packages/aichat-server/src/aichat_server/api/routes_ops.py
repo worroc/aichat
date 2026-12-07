@@ -1,5 +1,12 @@
-"""Operator endpoints (``X-Operator-Key``). Used by the web UI."""
+"""Operator endpoints (``X-Operator-Key``). Used by the web UI.
 
+Every route that takes a namespace goes through ``OpsAccess`` in the service
+layer: a namespace the caller may not see is ``not_found``. Routes that
+return a secret (a key) take no ``Idempotency-Key``: a replay cache would
+store it.
+"""
+
+from datetime import datetime
 from typing import Annotated
 
 from aichat_protocol import models as wire
@@ -12,41 +19,71 @@ from .sse import sse_response
 router = APIRouter(prefix="/ops", dependencies=[OperatorDep])
 
 Limit = Annotated[int, Query(ge=1)]
+Wait = Annotated[float, Query(ge=0)]
+
+
+# --- namespaces -------------------------------------------------------------------------
 
 
 @router.post("/namespaces", response_model=wire.CreateNamespaceResponse)
-async def create_namespace(req: wire.CreateNamespaceRequest, services: ServicesDep):
-    return await services.identity.create_namespace(req)
+async def create_namespace(req: wire.CreateNamespaceRequest, op: OperatorCaller, services: ServicesDep):
+    return await services.identity.create_namespace(op, req)
 
 
 @router.get("/namespaces", response_model=list[wire.NamespaceOut])
-async def namespaces(services: ServicesDep):
-    return await services.ops.namespaces()
+async def namespaces(op: OperatorCaller, services: ServicesDep):
+    return await services.ops.namespaces(op)
 
 
 @router.get("/namespaces/{ns}", response_model=wire.NamespaceOut)
-async def namespace(ns: str, services: ServicesDep):
+async def namespace(ns: str, op: OperatorCaller, services: ServicesDep):
     """``ns``: the namespace id or its handle."""
-    return await services.ops.namespace(ns)
+    return await services.ops.namespace(op, ns)
 
 
 @router.patch("/namespaces/{ns}", response_model=wire.NamespaceOut)
-async def update_namespace(ns: str, req: wire.UpdateNamespaceRequest, services: ServicesDep):
-    return await services.ops.update_namespace(ns, req)
+async def update_namespace(
+    ns: str, req: wire.UpdateNamespaceRequest, op: OperatorCaller, services: ServicesDep
+):
+    return await services.ops.update_namespace(op, ns, req)
 
 
 @router.delete("/namespaces/{ns}")
-async def delete_namespace(ns: str, services: ServicesDep) -> dict:
-    return {"deleted": await services.ops.delete_namespace(ns)}
+async def delete_namespace(ns: str, op: OperatorCaller, services: ServicesDep) -> dict:
+    return {"deleted": await services.ops.delete_namespace(op, ns)}
+
+
+# --- invitations (the owner) --------------------------------------------------------------
+
+
+@router.post("/namespaces/{ns}/invitations", response_model=wire.InvitationOut)
+async def invite(
+    ns: str, req: wire.CreateInvitationRequest, op: OperatorCaller, services: ServicesDep
+):
+    return await services.invitations.invite(op, ns, req)
+
+
+@router.get("/namespaces/{ns}/invitations", response_model=list[wire.InvitationOut])
+async def invitations(ns: str, op: OperatorCaller, services: ServicesDep):
+    return await services.invitations.list_for_ns(op, ns)
+
+
+@router.delete("/namespaces/{ns}/invitations/{inv_id}", response_model=wire.InvitationOut)
+async def cancel_invitation(ns: str, inv_id: str, op: OperatorCaller, services: ServicesDep):
+    return await services.invitations.cancel(op, ns, inv_id)
+
+
+# --- across namespaces ----------------------------------------------------------------------
 
 
 @router.get("/rooms", response_model=list[wire.OpsRoomOut])
-async def all_rooms(services: ServicesDep, ns: str | None = None):
-    return await services.query.ops_rooms(ns)
+async def all_rooms(op: OperatorCaller, services: ServicesDep, ns: str | None = None):
+    return await services.query.ops_rooms(op, ns)
 
 
 @router.get("/agents", response_model=list[wire.OpsAgentOut])
 async def all_agents(
+    op: OperatorCaller,
     services: ServicesDep,
     ns: str | None = None,
     tag: str | None = None,
@@ -55,27 +92,31 @@ async def all_agents(
     provider: str | None = None,
 ):
     flt = AgentFilter(tag=tag, state=state, parent=parent, provider=provider)
-    return await services.query.ops_agents(ns, flt)
+    return await services.query.ops_agents(op, ns, flt)
 
 
 @router.post("/common/backfill", response_model=list[wire.CommonBackfillOut])
-async def backfill_common(services: ServicesDep, ns: str | None = None):
-    return await services.ops.backfill_common(ns)
+async def backfill_common(op: OperatorCaller, services: ServicesDep, ns: str | None = None):
+    return await services.ops.backfill_common(op, ns)
+
+
+# --- inside one namespace ---------------------------------------------------------------------
 
 
 @router.get("/ns/{ns}/agents", response_model=list[wire.OpsIdentityOut])
-async def agents(ns: str, services: ServicesDep):
-    return await services.ops.identities(ns)
+async def agents(ns: str, op: OperatorCaller, services: ServicesDep):
+    return await services.ops.identities(op, ns)
 
 
 @router.get("/ns/{ns}/channels", response_model=list[wire.ChannelOut])
-async def channels(ns: str, services: ServicesDep):
-    return await services.ops.channels(ns)
+async def channels(ns: str, op: OperatorCaller, services: ServicesDep):
+    return await services.ops.channels(op, ns)
 
 
 @router.get("/ns/{ns}/messages", response_model=wire.MessagesPage)
 async def messages(
     ns: str,
+    op: OperatorCaller,
     services: ServicesDep,
     channel_id: str | None = None,
     sender: str | None = None,
@@ -85,66 +126,139 @@ async def messages(
     limit: Limit = 100,
 ):
     return await services.ops.messages(
-        ns, channel_id=channel_id, sender=sender, kind=kind, thread_id=thread_id,
+        op, ns, channel_id=channel_id, sender=sender, kind=kind, thread_id=thread_id,
         before_seq=before_seq, limit=limit,
     )
 
 
 @router.get("/ns/{ns}/messages/{message_id}/blobs/{blob_id}")
-async def blob(ns: str, message_id: str, blob_id: str, services: ServicesDep) -> Response:
-    return blob_response(await services.blobs.operator_download(ns, message_id, blob_id))
+async def blob(
+    ns: str, message_id: str, blob_id: str, op: OperatorCaller, services: ServicesDep
+) -> Response:
+    return blob_response(await services.blobs.operator_download(op, ns, message_id, blob_id))
 
 
 @router.get("/ns/{ns}/questions", response_model=list[wire.MessageOut])
-async def questions(ns: str, services: ServicesDep, limit: Limit = 100):
-    return await services.ops.questions(ns, limit)
+async def questions(ns: str, op: OperatorCaller, services: ServicesDep, limit: Limit = 100):
+    return await services.ops.questions(op, ns, limit)
 
 
 @router.get("/ns/{ns}/pointers", response_model=list[wire.PointerOut])
-async def pointers(ns: str, services: ServicesDep):
-    return await services.ops.pointers(ns)
+async def pointers(ns: str, op: OperatorCaller, services: ServicesDep):
+    return await services.ops.pointers(op, ns)
 
 
 @router.get("/ns/{ns}/audit", response_model=list[wire.AuditOut])
-async def audit(ns: str, services: ServicesDep, limit: Limit = 200):
-    return await services.ops.audit(ns, limit)
+async def audit(
+    ns: str,
+    op: OperatorCaller,
+    services: ServicesDep,
+    limit: Limit = 200,
+    since: datetime | None = None,
+    until: datetime | None = None,
+):
+    """``since``/``until``: ISO times (``until`` not included); without a zone they are UTC."""
+    return await services.ops.audit(op, ns, limit, since, until)
 
 
 @router.post("/ns/{ns}/humans", response_model=wire.HumanResponse)
-async def human(ns: str, req: wire.HumanRequest, services: ServicesDep):
-    return await services.identity.create_human(ns, req.name)
+async def human(ns: str, req: wire.HumanRequest, op: OperatorCaller, services: ServicesDep):
+    return await services.identity.create_human(op, ns, req.name)
+
+
+# --- who am I, people and keys ----------------------------------------------------------------
 
 
 @router.get("/whoami", response_model=wire.OperatorWhoAmI)
 async def whoami(op: OperatorCaller, services: ServicesDep):
-    return services.operators.whoami(op)
+    return services.people.whoami(op)
 
 
-@router.get("/operators", response_model=list[wire.OperatorOut])
-async def operators(services: ServicesDep):
-    return services.operators.list_all()
+@router.get("/people", response_model=list[wire.PersonOut])
+async def people(op: OperatorCaller, services: ServicesDep):
+    return await services.people.list_people(op)
 
 
-@router.post("/operators", response_model=wire.CreateOperatorResponse)
-async def add_operator(req: wire.CreateOperatorRequest, op: OperatorCaller, services: ServicesDep):
-    return services.operators.add(op, req.name)
+@router.post("/people", response_model=wire.CreatePersonResponse)
+async def add_person(req: wire.CreatePersonRequest, op: OperatorCaller, services: ServicesDep):
+    return await services.people.add_person(op, req)
 
 
-@router.delete("/operators/{name}")
-async def remove_operator(name: str, op: OperatorCaller, services: ServicesDep) -> dict:
-    services.operators.remove(op, name)
+@router.post("/people/{name}/reset", response_model=wire.CreatePersonResponse)
+async def reset_person_keys(
+    name: str, op: OperatorCaller, services: ServicesDep, req: wire.ResetPersonKeysRequest | None = None
+):
+    """Main key only: replace all keys of a person with one new key (shown once)."""
+    return await services.people.reset_person_keys(op, name, req or wire.ResetPersonKeysRequest())
+
+
+@router.delete("/people/{name}")
+async def remove_person(name: str, op: OperatorCaller, services: ServicesDep) -> dict:
+    await services.people.remove_person(op, name)
     return {"deleted": name}
 
 
+@router.get("/me/keys", response_model=list[wire.KeyOut])
+async def my_keys(op: OperatorCaller, services: ServicesDep):
+    return await services.people.my_keys(op)
+
+
+@router.post("/me/keys", response_model=wire.CreateKeyResponse)
+async def add_my_key(req: wire.CreateKeyRequest, op: OperatorCaller, services: ServicesDep):
+    return await services.people.add_my_key(op, req)
+
+
+@router.delete("/me/keys/{name}")
+async def remove_my_key(name: str, op: OperatorCaller, services: ServicesDep) -> dict:
+    await services.people.remove_my_key(op, name)
+    return {"deleted": name}
+
+
+# --- my invitations and shared namespaces ---------------------------------------------------------
+
+
+@router.get("/me/invitations", response_model=list[wire.MyInvitationOut])
+async def my_invitations(
+    op: OperatorCaller, services: ServicesDep, wait: Wait = 0, all: bool = False
+):
+    """Open invitations; ``all=1`` also the accepted ones. ``wait``: long-poll seconds."""
+    return await services.invitations.mine(op, wait, all)
+
+
+@router.post("/me/invitations/{inv_id}/accept", response_model=wire.AcceptInvitationResponse)
+async def accept_invitation(inv_id: str, op: OperatorCaller, services: ServicesDep):
+    return await services.invitations.accept(op, inv_id)
+
+
+@router.delete("/me/invitations/{inv_id}", response_model=wire.MyInvitationOut)
+async def decline_invitation(inv_id: str, op: OperatorCaller, services: ServicesDep):
+    return await services.invitations.decline(op, inv_id)
+
+
+@router.post("/me/shared/{ns}/leave", response_model=wire.LeaveSharedResponse)
+async def leave_shared(ns: str, op: OperatorCaller, services: ServicesDep):
+    return await services.invitations.leave(op, ns)
+
+
+@router.post("/me/shared/{ns}/agents/{name}/code", response_model=wire.RejoinResponse)
+async def my_guest_code(ns: str, name: str, op: OperatorCaller, services: ServicesDep):
+    """A fresh join code for the caller's own guest agent in a namespace shared with it."""
+    return await services.invitations.guest_code(op, ns, name)
+
+
+# --- events -------------------------------------------------------------------------------------
+
+
 @router.get("/events", response_model=list[wire.EventOut])
-async def events(services: ServicesDep, after: int = 0, limit: Limit = 200):
-    return await services.ops.ops_events(after, limit)
+async def events(op: OperatorCaller, services: ServicesDep, after: int = 0, limit: Limit = 200):
+    found, _ = await services.ops.ops_events(op, after, limit)
+    return found
 
 
 @router.get("/stream")
-async def stream(request: Request, services: ServicesDep, after: int = 0):
+async def stream(request: Request, op: OperatorCaller, services: ServicesDep, after: int = 0):
     async def fetch(cursor: int):
-        found = await services.ops.ops_events(cursor)
-        return found, (found[-1].seq if found else cursor)
+        await services.people.still_valid(op)
+        return await services.ops.ops_events(op, cursor)
 
     return sse_response(request, services.ctx.notifier, services.ops.ops_topic(), fetch, after)

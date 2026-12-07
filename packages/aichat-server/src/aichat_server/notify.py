@@ -81,4 +81,9 @@ def events_topic(ns: str) -> str:
     return f"ns:{ns}:events"
 
 
+def person_topic(person: str) -> str:
+    """An operator person: its invitations changed."""
+    return f"person:{person}"
+
+
 OPS_TOPIC = "ops"

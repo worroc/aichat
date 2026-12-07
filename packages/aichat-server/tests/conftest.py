@@ -6,7 +6,9 @@ import pytest
 from aichat_server.config import Settings
 from aichat_server.main import create_app
 
-OP_KEY = "test-operator-key"
+OP_KEY = "test-operator-key"  # the main key: manages people only
+MAIN = {"X-Operator-Key": OP_KEY}
+PERSON = "tester"  # the default person: owns the namespaces made through Hub
 
 
 @pytest.fixture(autouse=True)
@@ -52,10 +54,20 @@ class Actor:
 class Hub:
     def __init__(self, client: httpx.AsyncClient) -> None:
         self.client = client
-        self.op = {"X-Operator-Key": OP_KEY}
+        self.main = MAIN
+        self.op: dict[str, str] = {}  # the default person's key, set by the fixture
 
-    async def namespace(self, admin: str = "main") -> tuple[str, Actor]:
-        resp = await self.client.post("/ops/namespaces", json={"admin_name": admin}, headers=self.op)
+    async def person(self, name: str, key_name: str = "default") -> dict[str, str]:
+        """Add a person with the main key; returns its X-Operator-Key header."""
+        body = {"name": name, "key_name": key_name}
+        resp = await self.client.post("/ops/people", json=body, headers=MAIN)
+        assert resp.status_code == 200, resp.text
+        return {"X-Operator-Key": resp.json()["key"]}
+
+    async def namespace(self, admin: str = "main", op: dict[str, str] | None = None) -> tuple[str, Actor]:
+        resp = await self.client.post(
+            "/ops/namespaces", json={"admin_name": admin}, headers=op or self.op
+        )
         assert resp.status_code == 200, resp.text
         body = resp.json()
         return body["ns_id"], await self.join(body["join_code"])
@@ -79,8 +91,10 @@ class Hub:
         for name in names:
             await admin.ok("delete", f"/admin/rooms/common/members/{name}")
 
-    async def human(self, ns: str, name: str = "human-alice") -> Actor:
-        resp = await self.client.post(f"/ops/ns/{ns}/humans", json={"name": name}, headers=self.op)
+    async def human(self, ns: str, name: str = "human-alice", op: dict[str, str] | None = None) -> Actor:
+        resp = await self.client.post(
+            f"/ops/ns/{ns}/humans", json={"name": name}, headers=op or self.op
+        )
         assert resp.status_code == 200, resp.text
         body = resp.json()
         return Actor(body["name"], body["token"], self.client)
@@ -113,8 +127,10 @@ async def client(app):
 
 
 @pytest.fixture
-def hub(client) -> Hub:
-    return Hub(client)
+async def hub(client) -> Hub:
+    made = Hub(client)
+    made.op = await made.person(PERSON)
+    return made
 
 
 def code_of(resp: httpx.Response) -> str:

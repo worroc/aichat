@@ -45,6 +45,36 @@ Every error has this shape:
 - `UpdateNamespaceRequest` (PATCH): `None` keeps a field, `[]` / `""` clears it.
 - Title, tags and description are never sent to agents.
 
+## People, keys and invitations (operator API)
+
+- `PersonOut`, `CreatePersonRequest {name, key_name}`, `CreatePersonResponse
+  {name, key_name, key}`; `KeyOut {name, created_at}`, `CreateKeyRequest
+  {name}`, `CreateKeyResponse {name, key}`. A key is shown only in the create
+  response. `PERSON_NAME_PATTERN` / `KEY_NAME_PATTERN`.
+- `OperatorWhoAmI {operator, main, person, key}`.
+- `CreateInvitationRequest {person, room, agent_name?, message?}` (message at
+  most `INVITATION_MESSAGE_MAX`), `InvitationOut` (owner and admin agent view:
+  no namespace title or handle), `MyInvitationOut` (the invited person: plus
+  `ns_id`, `handle`, `title`, `owner`), `AcceptInvitationResponse {ns_id,
+  handle, room, agent_name, join_code}` (`join_code` is `null` when the guest
+  agent existed already), `LeaveSharedResponse {ns_id, revoked}`.
+- Error `invitation_closed` (409, exit code 3): the invitation is accepted,
+  declined or expired. A cancelled invitation is deleted, so it is
+  `not_found`; the cancel response still shows `state: cancelled`.
+
+## Shared rooms and guests
+
+- `NamespaceOut.owner`; owner view: `shared_with` (persons with a guest in it);
+  a namespace shared with the caller: `shared: true` and `shared_rooms` (room
+  names). `NamespaceOut.rooms` stays the room count.
+- `RoomOut`, `RoomInfoOut` (and so `OpsRoomOut`), `ChannelOut`: `shared_with`
+  (persons with a live guest member; `[]` if none). `ChannelOut.owner`: set
+  only in a guest's view.
+- `MessageOut.shared`: the message is in a shared room.
+- `IdentityOut.guest_of`, `RoomMemberOut.guest_of`, `MeResponse.guest_of`: the
+  person a guest belongs to; `null` for everyone else.
+- All new fields have defaults, so old clients keep working.
+
 ## Machines and refs
 
 - `IdentityOut.machine`, `MessageOut.sender_machine`, `Recipient.machine`: the

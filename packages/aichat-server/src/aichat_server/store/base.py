@@ -13,6 +13,10 @@ Rules every backend must follow (checked by ``tests/contract``):
 * ``pointers.advance`` never moves a pointer backwards.
 * ``blobs.add`` stores a content once per namespace: a blob with a
   ``sha256`` that is already stored returns the stored blob (its id).
+* ``invitations.set_state`` changes the state only when the stored state
+  is the expected one, atomically (compare and set), so two accepts of
+  one invitation cannot both win.
+* People and operator keys are global: they belong to no namespace.
 """
 
 from __future__ import annotations
@@ -31,12 +35,16 @@ from ..domain import (
     Event,
     IdempotencyRecord,
     Identity,
+    Invitation,
+    InvitationState,
     Membership,
     Message,
     MessageFilter,
     MessageMetadata,
     Namespace,
     NewMessage,
+    OperatorKey,
+    Person,
 )
 
 # (repository attribute, method) pairs that are allowed to skip `ns`.
@@ -48,7 +56,19 @@ NS_EXEMPT = frozenset(
         ("namespaces", "replace"),
         ("credentials", "resolve"),
         ("events", "list_all"),
+        ("events", "delete_global_for_owner"),
+        ("events", "last_seq"),
         ("idempotency", "purge_expired"),
+        ("people", "add"),
+        ("people", "get"),
+        ("people", "list"),
+        ("people", "delete"),
+        ("operator_keys", "add"),
+        ("operator_keys", "find"),
+        ("operator_keys", "list_for"),
+        ("operator_keys", "delete"),
+        ("invitations", "list_for_person"),
+        ("invitations", "delete_for_person"),
     }
 )
 
@@ -133,13 +153,46 @@ class IdempotencyRepo(Protocol):
 
 class AuditRepo(Protocol):
     async def add(self, ns: str, entry: AuditEntry) -> None: ...
-    async def list(self, ns: str, limit: int = 200) -> list[AuditEntry]: ...
+    async def list(
+        self, ns: str, limit: int = 200, since: datetime | None = None, until: datetime | None = None
+    ) -> list[AuditEntry]: ...  # the newest ``limit`` with since <= ts < until (UTC), oldest first
 
 
 class EventRepo(Protocol):
     async def add(self, ns: str | None, type_: str, data: dict[str, Any]) -> Event: ...
     async def list(self, ns: str, after_seq: int, limit: int = 200) -> list[Event]: ...
     async def list_all(self, after_seq: int, limit: int = 200) -> list[Event]: ...
+    # global events (ns None) whose data["owner"] == owner; returns how many
+    async def delete_global_for_owner(self, owner: str) -> int: ...
+    async def last_seq(self) -> int: ...  # the highest seq ever given (0 if none)
+
+
+class PersonRepo(Protocol):
+    async def add(self, person: Person) -> None: ...  # raises already_exists
+    async def get(self, name: str) -> Person | None: ...
+    async def list(self) -> list[Person]: ...  # sorted by name
+    async def delete(self, name: str) -> None: ...  # the person only, not the keys
+
+
+class OperatorKeyRepo(Protocol):
+    async def add(self, key: OperatorKey) -> None: ...  # raises already_exists for (person, name)
+    async def find(self, key_hash: str) -> OperatorKey | None: ...
+    async def list_for(self, person: str) -> list[OperatorKey]: ...  # sorted by name
+    async def delete(self, person: str, name: str) -> None: ...
+
+
+class InvitationRepo(Protocol):
+    async def add(self, ns: str, invitation: Invitation) -> None: ...
+    async def get(self, ns: str, invitation_id: str) -> Invitation | None: ...
+    async def list(self, ns: str) -> list[Invitation]: ...  # oldest first
+    async def list_for_person(self, person: str) -> list[Invitation]: ...  # oldest first
+    async def delete_for_person(self, person: str) -> None: ...  # in every namespace
+    async def set_state(
+        self, ns: str, invitation_id: str, expected: InvitationState, state: InvitationState
+    ) -> bool: ...  # False when missing or not in ``expected``
+    async def delete(
+        self, ns: str, invitation_id: str, expected: InvitationState
+    ) -> bool: ...  # compare and delete: False when missing or not in ``expected``
 
 
 class Store(Protocol):
@@ -155,12 +208,15 @@ class Store(Protocol):
     idempotency: IdempotencyRepo
     audit: AuditRepo
     events: EventRepo
+    people: PersonRepo
+    operator_keys: OperatorKeyRepo
+    invitations: InvitationRepo
 
     async def open(self) -> None: ...
     async def close(self) -> None: ...
 
     async def delete_namespace(self, ns: str) -> None:
-        """Remove the namespace and everything stored in it."""
+        """Remove the namespace and everything stored in it (invitations too)."""
         ...
 
     def tx(self) -> AbstractAsyncContextManager[None]:

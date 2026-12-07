@@ -2,7 +2,19 @@
 
 Anything the caller may not see raises ``not_found`` - the same error as
 for things that do not exist - so names and ids cannot be probed.
+
+Two callers:
+
+* ``Access``: an agent or human with a token (``Principal``), inside its namespace.
+* ``OpsAccess``: an operator person with an ``X-Operator-Key``. It is the one
+  choke point of the operator API: every route that takes a namespace asks
+  ``OpsAccess.view`` first. The main key sees no namespace. A person sees the
+  namespaces it owns (OWNER) and, as a GUEST, only the shared rooms of
+  namespaces where it has a live guest agent.
 """
+
+from dataclasses import dataclass, field
+from enum import StrEnum
 
 from ..domain import (
     Channel,
@@ -11,11 +23,16 @@ from ..domain import (
     Identity,
     Membership,
     Message,
+    Namespace,
     Role,
+    forbidden,
     not_found,
+    unauthorized,
 )
-from ..security import Principal
+from ..security import Operator, Principal
+from ..store.base import Store
 from .context import Ctx, now
+from .namespaces import resolve
 
 DM_PREFIX = "dm:"
 
@@ -54,13 +71,13 @@ class Access:
         membership = await self.readable(p, channel)
         if membership is None:
             raise not_found("room")
-        if join_human and p.is_human:
+        if join_human and p.reads_all_rooms:
             await self.store.memberships.add(p.ns, membership)
         return channel, membership
 
     async def readable(self, p: Principal, channel: Channel) -> Membership | None:
         membership = await self.store.memberships.get(p.ns, channel.id, p.name)
-        if membership is None and p.is_human and channel.kind is ChannelKind.ROOM:
+        if membership is None and p.reads_all_rooms and channel.kind is ChannelKind.ROOM:
             return Membership(ns=p.ns, channel_id=channel.id, name=p.name, joined_seq=0)
         return membership
 
@@ -158,3 +175,168 @@ class Access:
             members = await self.store.memberships.list_for_channel(p.ns, channel.id)
             peers |= {m.name for m in members}
         return peers
+
+
+# --- guests ------------------------------------------------------------------------
+
+
+async def require_person(store: Store, person: str) -> None:
+    """Call inside ``store.tx()`` before writing anything a person owns: a person being
+    removed (its row is gone first) may not create namespaces or guests any more."""
+    if await store.people.get(person) is None:
+        raise unauthorized("operator key required")
+
+
+async def live_guests(store: Store, ns: str, person: str | None = None) -> list[Identity]:
+    """Guest identities that are not revoked; only ``person``'s when given."""
+    return [
+        i for i in await store.identities.list(ns)
+        if i.guest and not i.revoked and (person is None or i.guest_of == person)
+    ]
+
+
+async def shared_with(store: Store, ns: str, channel_id: str) -> list[str]:
+    """The persons with a live guest member in this channel (sorted; [] if none)."""
+    persons: set[str] = set()
+    for membership in await store.memberships.list_for_channel(ns, channel_id):
+        ident = await store.identities.get(ns, membership.name)
+        if ident is not None and ident.guest and not ident.revoked:
+            persons.add(ident.guest_of or "")
+    return sorted(persons)
+
+
+@dataclass(frozen=True, slots=True)
+class Floor:
+    """What a guest may not see of one shared room: messages with seq <= ``seq``
+    (0: full history) and events with seq <= ``event`` (always: from its join on)."""
+
+    seq: int
+    event: int
+
+    def lower(self, other: "Floor") -> "Floor":
+        return Floor(seq=min(self.seq, other.seq), event=min(self.event, other.event))
+
+
+async def guest_rooms(store: Store, ns: str, person: str) -> dict[str, Floor]:
+    """The rooms of ``person``'s live guest agents (the person's shared rooms), each with
+    the lowest floor of those agents there."""
+    floors: dict[str, Floor] = {}
+    for agent in await live_guests(store, ns, person):
+        if agent.role is not Role.AGENT:
+            continue
+        for membership in await store.memberships.list_for_member(ns, agent.name):
+            channel = await store.channels.get(ns, membership.channel_id)
+            if channel is None or channel.kind is not ChannelKind.ROOM:
+                continue
+            floor = Floor(seq=seq_floor(channel, membership), event=membership.joined_event)
+            found = floors.get(channel.id)
+            floors[channel.id] = floor if found is None else found.lower(floor)
+    return floors
+
+
+# --- operators ---------------------------------------------------------------------
+
+
+class View(StrEnum):
+    OWNER = "owner"
+    GUEST = "guest"
+
+
+@dataclass(frozen=True, slots=True)
+class NsView:
+    """What one operator person may see of one namespace."""
+
+    namespace: Namespace
+    view: View
+    person: str
+    rooms: frozenset[str] = frozenset()  # GUEST: ids of the shared rooms
+    # GUEST: per shared room, what is hidden (older messages and events)
+    floors: dict[str, Floor] = field(default_factory=dict, compare=False)
+
+    @property
+    def id(self) -> str:
+        return self.namespace.id
+
+    @property
+    def owner(self) -> bool:
+        return self.view is View.OWNER
+
+    def sees(self, channel: Channel) -> bool:
+        """The owner sees every channel; a guest only its shared rooms (never a DM)."""
+        return self.owner or (channel.kind is ChannelKind.ROOM and channel.id in self.rooms)
+
+    def floor(self, channel_id: str) -> int:
+        """Messages with seq <= this are hidden from the caller (0 for the owner)."""
+        found = None if self.owner else self.floors.get(channel_id)
+        return 0 if found is None else found.seq
+
+    def event_floor(self, channel_id: str) -> int:
+        """Room events with seq <= this are hidden from the caller (0 for the owner)."""
+        found = None if self.owner else self.floors.get(channel_id)
+        return 0 if found is None else found.event
+
+    def sees_message(self, channel: Channel, message: Message) -> bool:
+        return self.sees(channel) and message.seq > self.floor(channel.id)
+
+    def require_owner(self) -> None:
+        """For owner-only actions on a namespace the caller may see."""
+        if not self.owner:
+            raise forbidden("only the owner of the namespace may do this")
+
+
+class OpsAccess:
+    def __init__(self, store: Store) -> None:
+        self.store = store
+
+    async def view(self, op: Operator, ref: str) -> NsView:
+        """The caller's view of a namespace (id or handle); ``not_found`` if it has none."""
+        if op.person is None:
+            raise not_found("namespace")
+        namespace = await resolve(self.store, ref)
+        found = await self.view_of(op.person, namespace)
+        if found is None:
+            raise not_found("namespace")
+        return found
+
+    async def owner_view(self, op: Operator, ref: str) -> NsView:
+        """For owner-only reads: a guest gets ``not_found`` like a stranger."""
+        found = await self.view(op, ref)
+        if not found.owner:
+            raise not_found("namespace")
+        return found
+
+    async def view_of(self, person: str, namespace: Namespace) -> NsView | None:
+        if not namespace.owner:
+            return None  # legacy: nobody sees it until `namespace set-owner`
+        if namespace.owner == person:
+            return NsView(namespace=namespace, view=View.OWNER, person=person)
+        agents = [i for i in await live_guests(self.store, namespace.id, person) if i.role is Role.AGENT]
+        if not agents:
+            return None
+        floors = await guest_rooms(self.store, namespace.id, person)
+        return NsView(
+            namespace=namespace, view=View.GUEST, person=person, rooms=frozenset(floors), floors=floors
+        )
+
+    async def owned(self, op: Operator) -> list[Namespace]:
+        if op.person is None:
+            return []
+        return [n for n in await self.store.namespaces.list() if n.owner == op.person]
+
+    async def shared(self, op: Operator) -> list[NsView]:
+        """GUEST views of the namespaces other persons shared with the caller."""
+        if op.person is None:
+            return []
+        views: list[NsView] = []
+        for namespace in await self.store.namespaces.list():
+            if namespace.owner == op.person:
+                continue
+            found = await self.view_of(op.person, namespace)
+            if found is not None:
+                views.append(found)
+        return views
+
+    async def all_views(self, op: Operator) -> list[NsView]:
+        """Every namespace the caller sees: owned first, then shared."""
+        owned = [NsView(namespace=n, view=View.OWNER, person=op.name) for n in await self.owned(op)]
+        return owned + await self.shared(op)

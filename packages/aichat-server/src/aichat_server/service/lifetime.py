@@ -82,7 +82,8 @@ class Lifetime:
             return False
         unread = await self.reading.unread_count(expert.ns, expert.name)
         if unread:
-            await self._emit_wake(expert, unread)
+            if not expert.guest:
+                await self._emit_wake(expert, unread)
             return False
         await self._set(expert, State.DONE)
         return True

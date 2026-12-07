@@ -23,6 +23,7 @@ class ErrorCode(StrEnum):
     RATE_LIMITED = "rate_limited"
     TOO_MANY_WAITS = "too_many_waits"
     QUOTA_EXCEEDED = "quota_exceeded"
+    INVITATION_CLOSED = "invitation_closed"
     INTERNAL = "internal"
 
 
@@ -46,6 +47,7 @@ HTTP_STATUS: dict[ErrorCode, int] = {
     ErrorCode.RATE_LIMITED: 429,
     ErrorCode.TOO_MANY_WAITS: 429,
     ErrorCode.QUOTA_EXCEEDED: 507,
+    ErrorCode.INVITATION_CLOSED: 409,
     ErrorCode.INTERNAL: 500,
 }
 
@@ -64,6 +66,7 @@ EXIT_CODES: dict[ErrorCode, int] = {
     ErrorCode.QUESTION_CLOSED: ExitCode.CLOSED,
     ErrorCode.ALREADY_ANSWERED: ExitCode.CLOSED,
     ErrorCode.RECIPIENT_DONE: ExitCode.CLOSED,
+    ErrorCode.INVITATION_CLOSED: ExitCode.CLOSED,
     ErrorCode.NOT_FOUND: ExitCode.NOT_FOUND,
     ErrorCode.FORBIDDEN: ExitCode.FORBIDDEN,
     ErrorCode.DEPTH_EXCEEDED: ExitCode.FORBIDDEN,

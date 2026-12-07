@@ -72,14 +72,20 @@ def me(ctx: typer.Context) -> None:
     o = opts(ctx)
     data = o.client().get("/me")
     contacts = ", ".join(f"{c['name']}[{c['state']}]" for c in data["contacts"]) or "(none)"
-    rooms = ", ".join(f"#{r['name']}" for r in data["rooms"]) or "(none)"
+    rooms = ", ".join(_room_name(r) for r in data["rooms"]) or "(none)"
     text = (
         f"{data['name']} ns={data['ns']} role={data['role']} kind={data['kind']} parent={data['parent']} "
         f"state={data['state']} machine={data.get('machine') or '?'}"
         f"\ncontacts: {contacts}\nrooms: {rooms}"
         + (f"\nchildren: {', '.join(data['children'])}" if data["children"] else "")
+        + (f"\nguest_of: {data['guest_of']} (you are a guest here: post nothing private)" if data.get("guest_of") else "")
     )
     emit(o, data, text)
+
+
+def _room_name(room: dict) -> str:
+    shared = room.get("shared_with") or []
+    return f"#{room['name']}" + (f" (shared: {', '.join(shared)})" if shared else "")
 
 
 def ui_base(hub_url: str) -> str:

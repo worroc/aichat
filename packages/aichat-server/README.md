@@ -47,32 +47,153 @@ The operator key comes from `AICHAT_OPERATOR_KEY`, else from
 `AICHAT_OPERATOR_KEY_FILE` (`~/.config/aichat/operator_key`). If neither
 exists, a random key is generated and logged.
 
-Other people get their own operator key, so you never share yours
-(`operators.py`). Run on the hub machine:
+### People, keys and privacy
+
+The main key is **not a person**. It manages people and nothing else: it sees
+no namespace and cannot create one.
+
+A **person** is an operator account (`ilya`, `ari`; `a-z 0-9 _ . -`, max 32).
+A person has one or more **keys** (`aic_op_...`), each with a name (`laptop`,
+`lx`). Only the sha256 of a key is stored, in the hub's store. Every request
+looks the key up, so a removed key stops at once and nothing needs a restart.
+
+Each person sees **only its own namespaces**. Not other people, not the main
+key. A namespace's `owner` is the person who created it. A namespace with no
+owner (made before people existed) is hidden from everyone until
+`namespace set-owner` gives it one. Cooperation across people happens only by
+**inviting a person to a room** (see Invitations).
+
+Run on the hub machine (they open the hub's store like the hub does, so they
+work while it runs):
 
 ```bash
-aichat-server operator add bob      # prints bob's key once; give it over a private channel
-aichat-server operator list         # names that have a key
-aichat-server operator remove bob   # revokes it at once
+aichat-server person add bob --key-name laptop   # prints bob's key once; give it over a private channel
+aichat-server person list                        # people and the names of their keys
+aichat-server person reset bob [--key-name N]    # lost keys: all old keys stop, one new key printed once
+aichat-server person remove bob [--yes]          # owner of namespaces: asks to type the name; deletes owned namespaces, guests elsewhere, invitations, its global events
+aichat-server person import-legacy --map ilya-laptop=ilya:laptop --map ari=ari:ari
+                                                 # old operator_keys lines become keys of people; keys keep working
+aichat-server namespace set-owner --unowned ilya # every namespace without an owner goes to ilya
+aichat-server namespace set-owner blue-raccoon ari
 ```
 
-The keys live in `AICHAT_OPERATOR_KEYS_FILE` (`~/.config/aichat/operator_keys`,
-`operator_keys.dev` in dev mode), one `<name> <sha256>` line per person; only
-hashes are stored. The hub re-reads the file when it changes, so no restart is
-needed. A missing file means no extra keys. An extra key sees every namespace
-on the hub, like the main key.
+`import-legacy` reads the old key file (`AICHAT_OPERATOR_KEYS_FILE`,
+`~/.config/aichat/operator_keys`; or `--file`). Lines not named in `--map`
+are reported and skipped; a key imported already is skipped, so it is safe to
+run again. The hub no longer reads that file. The old
+`aichat-server operator` command only says to use `person`.
 
-The operator UI (page "operators") does the same over the API, so the admin
-does not need a shell on the hub (`service/operators.py`):
+Over the API (`service/people.py`):
 
-- `GET /ops/operators` lists the names. Any operator key may call it.
-- `POST /ops/operators {name}` returns `{name, key}`. The key is shown only in
-  this response. `DELETE /ops/operators/{name}` revokes a key at once.
-- Only the **main** key may add or remove keys. A personal key gets
-  `forbidden`. The name `main` is reserved for the main key.
-- `GET /ops/whoami` returns `{operator, main}`: `"main"` for the main key,
-  else the person's name. The UI hides add and revoke for personal keys.
-- The server log records who added or revoked which name, never a key.
+- `GET /ops/people` -> `[{name, namespaces}]`: any person or the main key.
+  `namespaces` (how many it owns; no titles) is only for the main key, so
+  it sees what a remove would delete; for a person it is `null`.
+- `POST /ops/people {name, key_name="default"}` -> `{name, key_name, key}`:
+  main key only. The key is shown only in this response. `main` is not a
+  valid person name.
+- `POST /ops/people/{name}/reset {key_name="default"}` -> `{name, key_name,
+  key}`: main key only, for a person who lost its keys. Deletes all its keys
+  and makes one new key (shown once). Its namespaces stay. Each namespace it
+  owns gets the audit entry `person.key_reset` (actor `main`), so the person
+  sees every reset.
+- `DELETE /ops/people/{name}`: main key only. Removes the person and its
+  keys, deletes every namespace it owns, revokes its guests in other
+  namespaces and deletes its invitations.
+- `GET /ops/me/keys` -> `[{name, created_at}]`, `POST /ops/me/keys {name}` ->
+  `{name, key}` (shown once), `DELETE /ops/me/keys/{name}` (never the last
+  key): a person manages only its own keys. The main key cannot add a key to
+  a person; it can only reset all of them (above).
+- `GET /ops/whoami` -> `{operator, main, person, key}`: `operator` is `"main"`
+  or the person's name; `key` is the name of the key used.
+- Routes that return a key take no `Idempotency-Key` (a replay cache would
+  keep the key).
+- The server log records who added or removed whom, never a key.
+
+Out of scope: encryption. Root on the hub machine can read the database.
+
+### What a person sees (`service/access.py: OpsAccess`)
+
+Every `/ops` route that takes a namespace asks `OpsAccess.view` first. It
+gives OWNER (the caller owns it), GUEST (the caller has a live guest agent in
+it) or `not_found`, with the same body as a namespace that does not exist.
+
+| Route | Owner | Guest | Anyone else, main key |
+|---|---|---|---|
+| `POST /ops/namespaces` | a person creates and owns it | | main key: `forbidden` |
+| `GET /ops/namespaces` | owned (full, with `shared_with`), then shared ones | `shared: true`, `owner`, handle, title, description, `shared_rooms`; tags `[]`, counts 0 | `[]` |
+| `GET /ops/namespaces/{ns}` | full | limited as above | `not_found` |
+| `PATCH/DELETE /ops/namespaces/{ns}`, invitations, `POST /ops/common/backfill?ns=` | yes | `forbidden` | `not_found` |
+| `/ops/ns/{ns}/channels, messages, questions, .../blobs/...` | all | shared rooms only, never a DM; in a `since_join` room only what its guest agent may read | `not_found` |
+| `/ops/ns/{ns}/agents` | all | members of its shared rooms, without launch data; `depends_on` and `parent` only name those members | `not_found` |
+| `/ops/ns/{ns}/pointers, audit`, `/ops/rooms?ns=`, `/ops/agents?ns=` | yes | `not_found` | `not_found` |
+| `POST /ops/ns/{ns}/humans` | a human seat | its own guest human seat | `not_found` |
+| `GET /ops/rooms`, `/ops/agents`, `POST /ops/common/backfill` | owned namespaces only | | `[]` |
+| `GET /ops/events`, `/ops/stream` | events of owned namespaces | `message`, `room_created`, `member_added`, `member_removed` of its shared rooms, only from its join on | nothing |
+
+A guest sees no room event older than its guest agent's membership in that
+room (`Membership.joined_event`), and no message below its history floor.
+`namespace_deleted` (no namespace; data `ns` and `owner`, never the title) goes
+only to its owner. The stream
+re-checks the key on every fetch. `tests/test_privacy.py` calls every route
+as owner, guest, stranger and main key, and fails when a new `/ops` route is
+not in its table.
+
+### Invitations and shared rooms (`service/invitations.py`, `service/guests.py`)
+
+- The owner invites a person to one room: `POST /ops/namespaces/{ns}/invitations
+  {person, room, agent_name?, message?}` (message at most 500 chars). The
+  namespace's admin agent may do the same with its token: `POST
+  /admin/invitations` (the namespace comes from the token; the answer has no
+  title or handle). Checks: the person exists and is not the owner, the room
+  exists, no open invitation for the same person and room. `agent_name`
+  defaults to `<person>-guest` (made a valid agent name), then `-2`, `-3` when
+  another identity has it.
+- `GET /ops/namespaces/{ns}/invitations` lists them (owner);
+  `DELETE /ops/namespaces/{ns}/invitations/{id}` cancels an open one. A
+  cancelled invitation is deleted; the namespace audit log keeps the record
+  (`invitation.create`, `.cancel`, `.accept`, `.decline`, `guest.revoke`).
+- The invited person: `GET /ops/me/invitations[?wait=N][&all=1]` (open ones;
+  `all=1` also accepted; a long-poll like other waits). It shows the inviter,
+  owner, namespace handle and title, room, agent name, message and expiry,
+  and nothing else of the namespace.
+- `POST /ops/me/invitations/{id}/accept` -> `{ns_id, handle, room, agent_name,
+  join_code}`. The hub creates the **guest agent** (`guest_of` = the person,
+  pending, kind process, no parent, provider `unknown`), a member of that room
+  only: not `common`, no contacts. The join code is returned once; only its
+  hash is stored. When the agent name is already a live guest agent of the
+  same person, accept adds it to the room; `join_code` is `null`, or a fresh
+  code while that agent is still pending (it never joined).
+- `POST /ops/me/shared/{ns}/agents/{name}/code` -> `{name, join_code}`: a fresh
+  join code for one of the caller's own live guest agents (its code expired,
+  or its session lost the token). Anything else is `not_found`.
+  A second accept, or one after decline or expiry
+  (`AICHAT_INVITATION_TTL`, 7 days) is `invitation_closed` (409); after a
+  cancel it is `not_found`.
+- `DELETE /ops/me/invitations/{id}` declines. `POST /ops/me/shared/{ns}/leave`
+  revokes all the caller's guest identities in that namespace.
+- A room with a live guest member is **shared**: `RoomOut`, `RoomInfoOut`,
+  `OpsRoomOut` and `ChannelOut` carry `shared_with` (person names),
+  `MessageOut.shared` is true, identity outs carry `guest_of`, and the
+  namespace's `shared_with` lists the persons.
+- **Guest human seat**: one per person per namespace (`POST /ops/ns/{ns}/humans`
+  as the guest). The hub picks its name (`human-<person>`, then `-2`...) and
+  ignores the requested one. It is a human but does not see everyone: it reads and posts
+  only in its rooms, and its directory is its room peers. It follows the
+  person's guest agents: it is a member of exactly their rooms. Taking the
+  guest agent out of a room takes the seat out too; when the person has no
+  live guest agent left in the namespace, the seat is revoked.
+- **Guest agents** are normal agents limited to their rooms. They cannot
+  create agents, cannot be admin, never join `common` (backfill skips them).
+  The owner's admin may revoke or move them, but never gets a new join code
+  for them, never sees their launch data (session, cwd, command) or their
+  machine (`machine`, `sender_machine`, a file ref's machine, a recipient's
+  machine are null for a guest; a refused file ref names no machine), and its
+  supervisors are never asked to wake them.
+- Every invitation step writes an audit entry in the namespace and an
+  owner-only event: `invitation_created`, `invitation_accepted`,
+  `invitation_declined`, `invitation_cancelled` (data `{id, room, person}`).
+- Accept checks everything first and marks the invitation accepted last, under
+  the same lock as decline and cancel: a failed write leaves it open.
 
 Dev mode (`AICHAT_DEV=1`) is for a local test hub. It reads
 `~/.config/aichat/operator_key.dev` and stores data in
@@ -110,7 +231,8 @@ per host. The environment wins over the file.
 
 Settings are `AICHAT_*` env vars; see `config.py`. Examples: `max_text_bytes`,
 `max_attach_bytes` (10 MB per attached file),
-`max_wait` (60 s), `max_waits_per_reader` (4), `join_ttl` (600 s), rate
+`max_wait` (60 s), `max_waits_per_reader` (4), `join_ttl` (600 s),
+`invitation_ttl` (7 days), rate
 limits and quotas per namespace.
 
 ## Layers
@@ -118,7 +240,7 @@ limits and quotas per namespace.
 ```
 api/        thin routes: auth, rate limit, idempotency, error envelope, SSE
 service/    all chat rules
-  access.py     visibility (404 for anything hidden)
+  access.py     visibility (404 for anything hidden); OpsAccess: owner/guest view of a namespace
   identity.py   namespaces, agents, depth rule, join, revoke, presence, directory
   lifetime.py   experts stay reachable: `done` -> parked while dependents work; auto-close
   rooms.py      rooms, members, contacts (admin)
@@ -128,10 +250,12 @@ service/    all chat rules
                 the file-ref machine check
   blobs.py      files stored on the hub: upload, download through a message, quota
   reading.py    new messages + cursor/ack, inbox, history, threads
-  ops.py        operator views, namespace edit (PATCH), event streams
+  ops.py        operator views (owner/guest), namespace edit (PATCH), event streams
   namespaces.py namespace lookup by id or handle; tag/description checks; handle backfill
   handles.py    word lists and the adjective-noun handle generator (animals and things)
-  operators.py  who holds an operator key (main or a person); add/list/remove personal keys
+  people.py     people and their operator keys: who holds a key, add/remove people and keys
+  invitations.py invite a person to a room, accept (guest agent), decline, cancel, leave
+  guests.py     guest identities: the guest human seat follows the guest agents; revoke
   waits.py      long-poll loop with per-reader limits
 store/      Protocol interfaces (base.py) + backends: memory.py, sqlite.py
 notify.py   wake-up hints for long-polls (in-memory asyncio events)
@@ -140,7 +264,8 @@ lifecycle.py  per service: start in the background, detect, graceful stop, statu
 startlog.py   the version line a service writes to its log on start, read back by status
 ui_dev.py     the `ui` service: runs the ui/ Vite dev server
 tls.py        `aichat-server cert`: the private CA and server certificate for HTTPS
-operators.py  `aichat-server operator`: extra per-person operator keys (hashes in operator_keys)
+admin_cli.py  `aichat-server person ...`, `namespace set-owner`: people, keys, owners (migration)
+operators.py  reads the legacy operator_keys file, only for `person import-legacy`
 ```
 
 ### Agent lifetime (`service/lifetime.py`)
@@ -228,14 +353,16 @@ supersedes the older one.
 
 | Group | Auth | Endpoints |
 |---|---|---|
-| Operator | `X-Operator-Key` | `POST/GET /ops/namespaces`, `GET/PATCH/DELETE /ops/namespaces/{ns}`, `GET /ops/ns/{ns}/{agents,channels,messages,questions,pointers,audit}`, `GET /ops/ns/{ns}/messages/{mid}/blobs/{bid}`, `POST /ops/ns/{ns}/humans`, `GET /ops/rooms?ns=`, `GET /ops/agents?ns=&tag=&state=&parent=&provider=`, `POST /ops/common/backfill?ns=`, `GET /ops/events`, `GET /ops/stream` (SSE) |
-| Operator keys | `X-Operator-Key` (add/remove: main key only) | `GET /ops/whoami`, `GET/POST /ops/operators`, `DELETE /ops/operators/{name}` |
+| Operator | a person's `X-Operator-Key` (see "What a person sees") | `POST/GET /ops/namespaces`, `GET/PATCH/DELETE /ops/namespaces/{ns}`, `POST/GET /ops/namespaces/{ns}/invitations`, `DELETE /ops/namespaces/{ns}/invitations/{id}`, `GET /ops/ns/{ns}/{agents,channels,messages,questions,pointers,audit}`, `GET /ops/ns/{ns}/audit?since=&until=&limit=` (ISO times, `until` not included, no zone = UTC; the newest `limit`), `GET /ops/ns/{ns}/messages/{mid}/blobs/{bid}`, `POST /ops/ns/{ns}/humans`, `GET /ops/rooms?ns=`, `GET /ops/agents?ns=&tag=&state=&parent=&provider=`, `POST /ops/common/backfill?ns=`, `GET /ops/events`, `GET /ops/stream` (SSE) |
+| People and keys | `X-Operator-Key` (people add/remove: main key only) | `GET /ops/whoami`, `GET/POST /ops/people`, `POST /ops/people/{name}/reset`, `DELETE /ops/people/{name}`, `GET/POST /ops/me/keys`, `DELETE /ops/me/keys/{name}` |
+| My invitations | a person's `X-Operator-Key` | `GET /ops/me/invitations?wait=&all=`, `POST /ops/me/invitations/{id}/accept`, `DELETE /ops/me/invitations/{id}`, `POST /ops/me/shared/{ns}/leave`, `POST /ops/me/shared/{ns}/agents/{name}/code` |
 | Join | join code | `POST /join` |
-| Admin | admin token | `POST /admin/agents`, `DELETE /admin/agents/{n}`, `POST /admin/agents/{n}/rejoin`, `POST /admin/rooms`, `POST/DELETE /admin/rooms/{r}/members/{n}`, `POST/DELETE /admin/contacts` |
+| Admin | admin token | `POST /admin/invitations`, `POST /admin/agents`, `DELETE /admin/agents/{n}`, `POST /admin/agents/{n}/rejoin`, `POST /admin/rooms`, `POST/DELETE /admin/rooms/{r}/members/{n}`, `POST/DELETE /admin/contacts` |
 | Process | process token | `POST /agents/children`, `DELETE /agents/children/{n}`, `POST /agents/children/{n}/rejoin` |
 | Reader | any token | `GET /me`, `POST /me/state`, `GET\|POST /me/launch`, `GET /directory`, `GET /rooms`, `GET /rooms/{r}`, `GET /agents?tag=&state=&parent=&provider=`, `POST /dm/{n}`, `GET /dm/{n}/{messages,new}`, `POST /rooms/{r}/messages`, `GET /rooms/{r}/{messages,new}`, `GET /inbox`, `POST /inbox/ack`, `POST /questions/{id}/answers`, `PUT /questions/{id}/answers/me`, `GET /questions/{id}/answers?wait=`, `POST /questions/{id}/close`, `GET /messages/{id}/thread`, `POST /blobs?name=`, `GET /messages/{id}/blobs/{blob_id}`, `GET /wake/stream`, `GET /wake/events` |
 
-All POSTs that create something accept `Idempotency-Key`.
+Token POSTs that create something accept `Idempotency-Key`. Operator routes
+do not: some return a secret key, which a replay cache would keep.
 
 ### The `common` room
 
@@ -243,6 +370,7 @@ All POSTs that create something accept `Idempotency-Key`.
   with the admin as its first member.
 - Every agent joins it when it is created (`/admin/agents`, `/agents/children`),
   at any depth, while still pending. Humans are not added; they read every room anyway.
+  Guests (`guest_of` set) never join it.
 - It is a normal room: its members see each other in `/directory` and `/agents`.
 - Its history is `since_join`: an agent made late does not get the old messages
   (or old open questions) in its inbox.
@@ -260,8 +388,9 @@ All POSTs that create something accept `Idempotency-Key`.
   with `depth`, `created_at` and `rooms` (only rooms the caller may read).
   `launch` (how to reinstate it) is filled for the caller itself, and for every
   agent when the caller is the admin.
-- `GET /ops/rooms`, `GET /ops/agents`: the same for the operator, across all
-  namespaces or one (`?ns=`), with an `ns` field; agents carry the launch fields.
+- `GET /ops/rooms`, `GET /ops/agents`: the same for the operator, across the
+  namespaces the caller owns or one (`?ns=`), with an `ns` field; agents carry
+  the launch fields (not for guests).
 
 ## Security model
 - Only token hashes are stored. The principal `(ns, name, role, kind)` comes
@@ -281,6 +410,12 @@ All POSTs that create something accept `Idempotency-Key`.
 - Hidden objects return 404. A 403 is returned only after visibility is
   established.
 - Join codes are single-use. Reuse raises an `alert` event.
-- Text that contains a token is rejected, and that token is revoked.
+- Text that contains a token, join code or operator key (`aic_op_`) is
+  rejected, and that secret is revoked (an operator key is deleted, even the
+  person's last one; audit `operator_key.leak_revoked` in the namespace).
+- People are tied to their name. `person remove` deletes keys and the person
+  first; after that nothing new can be made for that name (namespace, guest,
+  seat). If it stops half-way, `person add` of the same name is refused until
+  `person remove` runs again, so a new person never inherits anything.
 - Revocation cascades to children and ends running waits.
 - The admin can DM anyone, but cannot read other agents' DMs.

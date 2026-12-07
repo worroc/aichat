@@ -9,14 +9,16 @@ from ..domain import Channel, ChannelKind, History, Membership, forbidden, inval
 from ..notify import reader_topic
 from ..security import Principal
 from .context import Ctx, now
+from .guests import Guests
 from .identity import IdentityService
 
 
 class RoomService:
-    def __init__(self, ctx: Ctx, identities: IdentityService) -> None:
+    def __init__(self, ctx: Ctx, identities: IdentityService, guests: Guests) -> None:
         self.ctx = ctx
         self.store = ctx.store
         self.identities = identities
+        self.guests = guests
 
     async def _admin(self, p: Principal) -> None:
         await self.ctx.identity(p)
@@ -48,10 +50,13 @@ class RoomService:
         )
         async with self.store.tx():
             await self.store.channels.add(p.ns, room)
+            stamp = await self.store.events.last_seq()
             for member in members:
-                await self.store.memberships.add(
-                    p.ns, Membership(ns=p.ns, channel_id=room.id, name=member, joined_seq=0)
+                membership = Membership(
+                    ns=p.ns, channel_id=room.id, name=member, joined_seq=0, joined_event=stamp
                 )
+                await self.store.memberships.add(p.ns, membership)
+        await self.guests.sync_for(p.ns, members)
         await self.ctx.audit(p.ns, p.name, "room.create", name)
         await self.ctx.emit(p.ns, "room_created", {"room": name, "members": sorted(members)})
         return await self.identities.room_out(room)
@@ -61,9 +66,12 @@ class RoomService:
         room = await self._room(p.ns, room_name)
         member = await self._live(p.ns, name)
         joined = await self.store.messages.last_seq(p.ns, room.id)
-        await self.store.memberships.add(
-            p.ns, Membership(ns=p.ns, channel_id=room.id, name=member, joined_seq=joined)
+        membership = Membership(
+            ns=p.ns, channel_id=room.id, name=member, joined_seq=joined,
+            joined_event=await self.store.events.last_seq(),
         )
+        await self.store.memberships.add(p.ns, membership)
+        await self.guests.sync_for(p.ns, {member})
         await self.ctx.audit(p.ns, p.name, "room.add", f"{room.name}:{member}")
         await self.ctx.emit(p.ns, "member_added", {"room": room.name, "name": member})
         return await self.identities.room_out(room)
@@ -74,6 +82,7 @@ class RoomService:
         member = normalize(name)
         await self.store.memberships.remove(p.ns, room.id, member)
         await self.ctx.notifier.publish(reader_topic(p.ns, member))
+        await self.guests.sync_for(p.ns, {member})
         await self.ctx.audit(p.ns, p.name, "room.remove", f"{room.name}:{member}")
         await self.ctx.emit(p.ns, "member_removed", {"room": room.name, "name": member})
         return await self.identities.room_out(room)

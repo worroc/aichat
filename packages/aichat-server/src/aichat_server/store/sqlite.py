@@ -37,6 +37,8 @@ from ..domain import (
     History,
     IdempotencyRecord,
     Identity,
+    Invitation,
+    InvitationState,
     Kind,
     Membership,
     Message,
@@ -45,6 +47,8 @@ from ..domain import (
     MsgKind,
     Namespace,
     NewMessage,
+    OperatorKey,
+    Person,
     Ref,
     Role,
     State,
@@ -55,7 +59,8 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS namespaces (
     id TEXT PRIMARY KEY, created_at TEXT NOT NULL, title TEXT NOT NULL DEFAULT '',
     handle TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '[]',
-    description TEXT NOT NULL DEFAULT ''
+    description TEXT NOT NULL DEFAULT '',
+    owner TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS identities (
     ns TEXT NOT NULL, name TEXT NOT NULL, uid TEXT NOT NULL, role TEXT NOT NULL,
@@ -63,7 +68,8 @@ CREATE TABLE IF NOT EXISTS identities (
     tags TEXT NOT NULL, provider TEXT NOT NULL, description TEXT NOT NULL,
     session_ref TEXT, resume_template TEXT, created_at TEXT NOT NULL, last_seen TEXT,
     depends_on TEXT NOT NULL DEFAULT '[]', done_requested INTEGER NOT NULL DEFAULT 0,
-    machine TEXT, cwd TEXT, command TEXT, PRIMARY KEY (ns, name)
+    machine TEXT, cwd TEXT, command TEXT,
+    guest_of TEXT, PRIMARY KEY (ns, name)
 );
 CREATE TABLE IF NOT EXISTS credentials (
     hash TEXT PRIMARY KEY, ns TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL,
@@ -80,7 +86,8 @@ CREATE TABLE IF NOT EXISTS channels (
 CREATE UNIQUE INDEX IF NOT EXISTS channels_room ON channels (ns, name) WHERE kind = 'room';
 CREATE TABLE IF NOT EXISTS memberships (
     ns TEXT NOT NULL, channel_id TEXT NOT NULL, name TEXT NOT NULL,
-    joined_seq INTEGER NOT NULL, PRIMARY KEY (ns, channel_id, name)
+    joined_seq INTEGER NOT NULL, joined_event INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (ns, channel_id, name)
 );
 CREATE TABLE IF NOT EXISTS messages (
     rid INTEGER PRIMARY KEY, ns TEXT NOT NULL, id TEXT NOT NULL, channel_id TEXT NOT NULL,
@@ -110,6 +117,20 @@ CREATE TABLE IF NOT EXISTS audit (
     action TEXT NOT NULL, target TEXT NOT NULL, msg_id TEXT, request_id TEXT, detail TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS audit_ns ON audit (ns, rid);
+CREATE TABLE IF NOT EXISTS people (
+    name TEXT PRIMARY KEY, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS operator_keys (
+    hash TEXT PRIMARY KEY, person TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL,
+    UNIQUE (person, name)
+);
+CREATE TABLE IF NOT EXISTS invitations (
+    id TEXT PRIMARY KEY, ns TEXT NOT NULL, room TEXT NOT NULL, person TEXT NOT NULL,
+    agent_name TEXT NOT NULL, message TEXT NOT NULL, inviter TEXT NOT NULL,
+    created_at TEXT NOT NULL, expires_at TEXT NOT NULL, state TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS invitations_ns ON invitations (ns);
+CREATE INDEX IF NOT EXISTS invitations_person ON invitations (person);
 CREATE TABLE IF NOT EXISTS events (
     seq INTEGER PRIMARY KEY AUTOINCREMENT, time TEXT NOT NULL, ns TEXT,
     type TEXT NOT NULL, data TEXT NOT NULL
@@ -129,6 +150,7 @@ NS_TABLES = (
     ("idempotency", "ns"),
     ("audit", "ns"),
     ("events", "ns"),
+    ("invitations", "ns"),
     ("namespaces", "id"),
 )
 
@@ -138,14 +160,24 @@ ADDED_COLUMNS = (
     ("namespaces", "handle", "TEXT NOT NULL DEFAULT ''"),
     ("namespaces", "tags", "TEXT NOT NULL DEFAULT '[]'"),
     ("namespaces", "description", "TEXT NOT NULL DEFAULT ''"),
+    ("namespaces", "owner", "TEXT NOT NULL DEFAULT ''"),
     ("identities", "depends_on", "TEXT NOT NULL DEFAULT '[]'"),
     ("identities", "done_requested", "INTEGER NOT NULL DEFAULT 0"),
     ("identities", "machine", "TEXT"),
     ("identities", "cwd", "TEXT"),
     ("identities", "command", "TEXT"),
+    ("identities", "guest_of", "TEXT"),
+    ("memberships", "joined_event", "INTEGER NOT NULL DEFAULT 0"),
     ("messages", "sender_machine", "TEXT"),
     ("messages", "metadata", "TEXT"),
 )
+
+IDENTITY_FIELDS = (
+    "ns", "name", "uid", "role", "kind", "parent", "depth", "state", "tags", "provider",
+    "description", "session_ref", "resume_template", "created_at", "last_seen", "depends_on",
+    "done_requested", "machine", "cwd", "command", "guest_of",
+)
+IDENTITY_COLS = ", ".join(IDENTITY_FIELDS)
 
 MESSAGE_COLS = (
     "ns, id, channel_id, seq, time, sender, sender_role, kind, text, reply_to, thread_id, "
@@ -222,9 +254,10 @@ class SqliteNamespaces:
 
     def _add(self, n: Namespace) -> None:
         self._db.run(
-            "INSERT OR REPLACE INTO namespaces (id, created_at, title, handle, tags, description) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT OR REPLACE INTO namespaces (id, created_at, title, handle, tags, description, owner) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
             n.id, _ts(n.created_at), n.title, n.handle, json.dumps(list(n.tags)), n.description,
+            n.owner,
         )
 
     async def get(self, ns_id: str) -> Namespace | None:
@@ -240,8 +273,9 @@ class SqliteNamespaces:
 
     def _replace(self, n: Namespace) -> None:
         changed = self._db.run(
-            "UPDATE namespaces SET title = ?, handle = ?, tags = ?, description = ? WHERE id = ?",
-            n.title, n.handle, json.dumps(list(n.tags)), n.description, n.id,
+            "UPDATE namespaces SET title = ?, handle = ?, tags = ?, description = ?, owner = ?"
+            " WHERE id = ?",
+            n.title, n.handle, json.dumps(list(n.tags)), n.description, n.owner, n.id,
         )
         if not changed:
             raise not_found("namespace")
@@ -250,7 +284,7 @@ class SqliteNamespaces:
 def _namespace(row: sqlite3.Row) -> Namespace:
     return Namespace(
         id=row["id"], created_at=_dt(row["created_at"]), title=row["title"], handle=row["handle"],
-        tags=tuple(json.loads(row["tags"])), description=row["description"],
+        tags=tuple(json.loads(row["tags"])), description=row["description"], owner=row["owner"],
     )
 
 
@@ -264,7 +298,7 @@ class SqliteIdentities:
     def _add(self, ns: str, i: Identity) -> None:
         try:
             self._db.run(
-                "INSERT INTO identities VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                f"INSERT INTO identities ({IDENTITY_COLS}) VALUES ({', '.join('?' * len(IDENTITY_FIELDS))})",
                 *_identity_row(ns, i),
             )
         except sqlite3.IntegrityError:
@@ -291,7 +325,7 @@ class SqliteIdentities:
             "UPDATE identities SET uid = ?, role = ?, kind = ?, parent = ?, depth = ?, state = ?,"
             " tags = ?, provider = ?, description = ?, session_ref = ?, resume_template = ?,"
             " created_at = ?, last_seen = ?, depends_on = ?, done_requested = ?, machine = ?,"
-            " cwd = ?, command = ?"
+            " cwd = ?, command = ?, guest_of = ?"
             " WHERE ns = ? AND name = ?",
             *row[2:], ns, i.name,
         )
@@ -304,7 +338,7 @@ def _identity_row(ns: str, i: Identity) -> tuple[Any, ...]:
         ns, i.name, i.uid, i.role.value, i.kind.value, i.parent, i.depth, i.state.value,
         json.dumps(sorted(i.tags)), i.provider, i.description, i.session_ref,
         i.resume_template, _ts(i.created_at), _ts(i.last_seen), json.dumps(sorted(i.depends_on)),
-        int(i.done_requested), i.machine, i.cwd, i.command,
+        int(i.done_requested), i.machine, i.cwd, i.command, i.guest_of,
     )
 
 
@@ -330,6 +364,7 @@ def _identity(row: sqlite3.Row) -> Identity:
         machine=row["machine"],
         cwd=row["cwd"],
         command=row["command"],
+        guest_of=row["guest_of"],
     )
 
 
@@ -480,8 +515,9 @@ class SqliteMemberships:
         m = membership
         await self._db.call(
             self._db.run,
-            "INSERT OR IGNORE INTO memberships VALUES (?, ?, ?, ?)",
-            ns, m.channel_id, m.name, m.joined_seq,
+            "INSERT OR IGNORE INTO memberships (ns, channel_id, name, joined_seq, joined_event)"
+            " VALUES (?, ?, ?, ?, ?)",
+            ns, m.channel_id, m.name, m.joined_seq, m.joined_event,
         )
 
     async def remove(self, ns: str, channel_id: str, name: str) -> None:
@@ -517,7 +553,8 @@ class SqliteMemberships:
 
 def _membership(row: sqlite3.Row) -> Membership:
     return Membership(
-        ns=row["ns"], channel_id=row["channel_id"], name=row["name"], joined_seq=row["joined_seq"]
+        ns=row["ns"], channel_id=row["channel_id"], name=row["name"], joined_seq=row["joined_seq"],
+        joined_event=row["joined_event"],
     )
 
 
@@ -897,10 +934,16 @@ class SqliteAudit:
             ns, _ts(e.ts), e.actor, e.action, e.target, e.msg_id, e.request_id, e.detail,
         )
 
-    async def list(self, ns: str, limit: int = 200) -> list[AuditEntry]:
-        rows = await self._db.call(
-            self._db.all, "SELECT * FROM audit WHERE ns = ? ORDER BY rid DESC LIMIT ?", ns, limit
-        )
+    async def list(
+        self, ns: str, limit: int = 200, since: datetime | None = None, until: datetime | None = None
+    ) -> list[AuditEntry]:
+        # ts is stored as UTC ISO text with a fixed width, so text order is time order
+        sql, args = "SELECT * FROM audit WHERE ns = ?", [ns]
+        if since is not None:
+            sql, args = f"{sql} AND ts >= ?", [*args, _ts(since.astimezone(UTC))]
+        if until is not None:
+            sql, args = f"{sql} AND ts < ?", [*args, _ts(until.astimezone(UTC))]
+        rows = await self._db.call(self._db.all, f"{sql} ORDER BY rid DESC LIMIT ?", *args, limit)
         return [_audit(r) for r in reversed(rows)]
 
 
@@ -946,11 +989,164 @@ class SqliteEvents:
         )
         return [_event(r) for r in rows]
 
+    async def last_seq(self) -> int:
+        row = await self._db.call(
+            self._db.one, "SELECT seq FROM sqlite_sequence WHERE name = 'events'"
+        )
+        return 0 if row is None else row["seq"]
+
+    async def delete_global_for_owner(self, owner: str) -> int:
+        return await self._db.call(self._delete_global_for_owner, owner)
+
+    def _delete_global_for_owner(self, owner: str) -> int:
+        rows = self._db.all("SELECT seq, data FROM events WHERE ns IS NULL")
+        seqs = [r["seq"] for r in rows if json.loads(r["data"]).get("owner") == owner]
+        with self._db.write():
+            for seq in seqs:
+                self._db.run("DELETE FROM events WHERE seq = ?", seq)
+        return len(seqs)
+
 
 def _event(row: sqlite3.Row) -> Event:
     return Event(
         seq=row["seq"], time=_dt(row["time"]), ns=row["ns"], type=row["type"],
         data=json.loads(row["data"]),
+    )
+
+
+class SqlitePeople:
+    def __init__(self, db: Db) -> None:
+        self._db = db
+
+    async def add(self, person: Person) -> None:
+        await self._db.call(self._add, person)
+
+    def _add(self, p: Person) -> None:
+        try:
+            self._db.run("INSERT INTO people (name, created_at) VALUES (?, ?)", p.name, _ts(p.created_at))
+        except sqlite3.IntegrityError:
+            raise DomainError(ErrorCode.ALREADY_EXISTS, f"person {p.name!r} exists") from None
+
+    async def get(self, name: str) -> Person | None:
+        row = await self._db.call(self._db.one, "SELECT * FROM people WHERE name = ?", name)
+        return None if row is None else _person(row)
+
+    async def list(self) -> list[Person]:
+        rows = await self._db.call(self._db.all, "SELECT * FROM people ORDER BY name")
+        return [_person(r) for r in rows]
+
+    async def delete(self, name: str) -> None:
+        await self._db.call(self._db.run, "DELETE FROM people WHERE name = ?", name)
+
+
+def _person(row: sqlite3.Row) -> Person:
+    return Person(name=row["name"], created_at=_dt(row["created_at"]))
+
+
+class SqliteOperatorKeys:
+    def __init__(self, db: Db) -> None:
+        self._db = db
+
+    async def add(self, key: OperatorKey) -> None:
+        await self._db.call(self._add, key)
+
+    def _add(self, k: OperatorKey) -> None:
+        try:
+            self._db.run(
+                "INSERT INTO operator_keys (hash, person, name, created_at) VALUES (?, ?, ?, ?)",
+                k.hash, k.person, k.name, _ts(k.created_at),
+            )
+        except sqlite3.IntegrityError:
+            raise DomainError(ErrorCode.ALREADY_EXISTS, f"key {k.name!r} exists") from None
+
+    async def find(self, key_hash: str) -> OperatorKey | None:
+        row = await self._db.call(self._db.one, "SELECT * FROM operator_keys WHERE hash = ?", key_hash)
+        return None if row is None else _operator_key(row)
+
+    async def list_for(self, person: str) -> list[OperatorKey]:
+        rows = await self._db.call(
+            self._db.all, "SELECT * FROM operator_keys WHERE person = ? ORDER BY name", person
+        )
+        return [_operator_key(r) for r in rows]
+
+    async def delete(self, person: str, name: str) -> None:
+        await self._db.call(
+            self._db.run, "DELETE FROM operator_keys WHERE person = ? AND name = ?", person, name
+        )
+
+
+def _operator_key(row: sqlite3.Row) -> OperatorKey:
+    return OperatorKey(
+        hash=row["hash"], person=row["person"], name=row["name"], created_at=_dt(row["created_at"])
+    )
+
+
+INVITATION_COLS = "id, ns, room, person, agent_name, message, inviter, created_at, expires_at, state"
+
+
+class SqliteInvitations:
+    def __init__(self, db: Db) -> None:
+        self._db = db
+
+    async def add(self, ns: str, invitation: Invitation) -> None:
+        await self._db.call(self._add, ns, invitation)
+
+    def _add(self, ns: str, i: Invitation) -> None:
+        try:
+            self._db.run(
+                f"INSERT INTO invitations ({INVITATION_COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                i.id, ns, i.room, i.person, i.agent_name, i.message, i.inviter,
+                _ts(i.created_at), _ts(i.expires_at), i.state.value,
+            )
+        except sqlite3.IntegrityError:
+            raise DomainError(ErrorCode.ALREADY_EXISTS, "invitation exists") from None
+
+    async def get(self, ns: str, invitation_id: str) -> Invitation | None:
+        row = await self._db.call(
+            self._db.one, "SELECT * FROM invitations WHERE ns = ? AND id = ?", ns, invitation_id
+        )
+        return None if row is None else _invitation(row)
+
+    async def list(self, ns: str) -> list[Invitation]:
+        rows = await self._db.call(
+            self._db.all, "SELECT * FROM invitations WHERE ns = ? ORDER BY created_at, id", ns
+        )
+        return [_invitation(r) for r in rows]
+
+    async def list_for_person(self, person: str) -> list[Invitation]:
+        rows = await self._db.call(
+            self._db.all, "SELECT * FROM invitations WHERE person = ? ORDER BY created_at, id", person
+        )
+        return [_invitation(r) for r in rows]
+
+    async def delete_for_person(self, person: str) -> None:
+        await self._db.call(self._db.run, "DELETE FROM invitations WHERE person = ?", person)
+
+    async def set_state(
+        self, ns: str, invitation_id: str, expected: InvitationState, state: InvitationState
+    ) -> bool:
+        changed = await self._db.call(
+            self._db.run,
+            "UPDATE invitations SET state = ? WHERE ns = ? AND id = ? AND state = ?",
+            state.value, ns, invitation_id, expected.value,
+        )
+        return bool(changed)
+
+    async def delete(self, ns: str, invitation_id: str, expected: InvitationState) -> bool:
+        deleted = await self._db.call(
+            self._db.run,
+            "DELETE FROM invitations WHERE ns = ? AND id = ? AND state = ?",
+            ns, invitation_id, expected.value,
+        )
+        return bool(deleted)
+
+
+def _invitation(row: sqlite3.Row) -> Invitation:
+    return Invitation(
+        id=row["id"], ns=row["ns"], room=row["room"], person=row["person"],
+        agent_name=row["agent_name"], message=row["message"], inviter=row["inviter"],
+        created_at=_dt(row["created_at"]), expires_at=_dt(row["expires_at"]),
+        state=InvitationState(row["state"]),
     )
 
 
@@ -969,6 +1165,9 @@ class SqliteStore:
         self.idempotency = SqliteIdempotency(self._db)
         self.audit = SqliteAudit(self._db)
         self.events = SqliteEvents(self._db)
+        self.people = SqlitePeople(self._db)
+        self.operator_keys = SqliteOperatorKeys(self._db)
+        self.invitations = SqliteInvitations(self._db)
         self._lock = asyncio.Lock()
 
     async def open(self) -> None:

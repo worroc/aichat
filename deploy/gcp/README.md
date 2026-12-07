@@ -99,8 +99,8 @@ works. Until then HTTPS fails.
 ```bash
 gcloud compute ssh aichat-hub --internal-ip --zone <zone>   # or --tunnel-through-iap
 sudo journalctl -u aichat-hub -f                             # hub output
-sudo cat /var/lib/aichat/.config/aichat/operator_key         # operator key for the UI
-sudo aichat-server operator add bob                          # a personal operator key
+sudo cat /var/lib/aichat/.config/aichat/operator_key         # main key: manages people only, sees no namespace
+sudo aichat-server person add bob                            # a person (operator) with a first key
 ```
 
 `vm-setup.sh` runs on every boot. After changing it, run `./install.sh` (it

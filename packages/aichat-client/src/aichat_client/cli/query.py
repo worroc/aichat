@@ -22,13 +22,21 @@ OperatorKey = Annotated[str | None, typer.Option("--operator-key")]
 def room_line(room: dict[str, Any]) -> str:
     ns = f"{room['ns']}  " if "ns" in room else ""
     last = room["last_message_at"] or "-"
-    return f"{ns}#{room['name']:<20} members={len(room['members']):<3} last={last}"
+    return f"{ns}#{room['name']:<20} members={len(room['members']):<3} last={last}{shared_note(room)}"
+
+
+def shared_note(room: dict[str, Any]) -> str:
+    """`  shared: ari, dana` for a room with guests of other people; else empty."""
+    return f"  shared: {', '.join(room['shared_with'])}" if room.get("shared_with") else ""
 
 
 def room_text(room: dict[str, Any]) -> str:
-    lines = [f"#{room['name']}  history={room['history']}  last={room['last_message_at'] or '-'}"]
+    lines = [
+        f"#{room['name']}  history={room['history']}  last={room['last_message_at'] or '-'}{shared_note(room)}"
+    ]
     lines += [
         f"  {m['name']:<20} {m['kind']:<9} {m['state']:<8} tags={','.join(m['tags'])}"
+        + (f" guest_of={m['guest_of']}" if m.get("guest_of") else "")
         for m in room["members"]
     ]
     return "\n".join(lines)

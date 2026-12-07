@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     dev: bool = False  # AICHAT_DEV=1: a local test hub with its own key and db (aichat_protocol.devmode)
     operator_key: str = ""
     operator_key_file: str = ""  # used when operator_key is empty; default operator_key[.dev]
-    operator_keys_file: str = ""  # extra per-person keys (hashes); default operator_keys[.dev]
+    operator_keys_file: str = ""  # legacy per-person key file, read only by `person import-legacy`
     host: str = "127.0.0.1"
     port: int = 8765
     pid_file: str = "~/.config/aichat/aichat-server-{port}.pid"
@@ -31,6 +31,7 @@ class Settings(BaseSettings):
     max_wait: float = 60.0
     max_waits_per_reader: int = 4
     join_ttl: float = 600.0
+    invitation_ttl: float = 7 * 24 * 3600.0  # an open invitation expires after this
     idempotency_ttl: float = 24 * 3600.0
 
     rate_per_sec: float = 20.0

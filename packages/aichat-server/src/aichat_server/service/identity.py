@@ -7,6 +7,7 @@ from datetime import timedelta
 
 from aichat_protocol import models as wire
 from aichat_protocol.errors import ErrorCode
+from aichat_protocol.names import HUMAN_PREFIX as HUMAN_NAME_PREFIX
 from aichat_protocol.names import confusable_with, name_problem, normalize
 
 from ..domain import (
@@ -31,15 +32,17 @@ from ..security import (
     HUMAN_PREFIX,
     JOIN_PREFIX,
     TOKEN_PREFIX,
+    Operator,
     Principal,
     hash_secret,
     new_secret,
 )
-from .access import Access
+from .access import Access, NsView, OpsAccess, require_person, shared_with
 from .common import COMMON_ROOM, CommonRoom
 from .context import Ctx, now
+from .guests import Guests, revoke_one
 from .lifetime import Lifetime
-from .namespaces import clean_description, clean_tags, pick_handle, resolve
+from .namespaces import clean_description, clean_tags, pick_handle
 from .present import identity_out, launch_out
 
 TAG_PREFIX = "tag:"
@@ -53,13 +56,33 @@ def clean_machine(raw: str | None) -> str | None:
     return value if MACHINE_RE.fullmatch(value) else None
 
 
+def seat_name(person: str, existing: set[str]) -> str:
+    """``human-<person>`` as a valid human name; ``-2``, ``-3``... past any taken name."""
+    base = HUMAN_NAME_PREFIX + re.sub(r"[^a-z0-9-]", "-", person.lower())[:20]
+    for number in range(1, 1000):
+        candidate = base if number == 1 else f"{base}-{number}"
+        if candidate not in existing and not confusable_with(candidate, existing):
+            return candidate
+    raise invalid("no free name for the guest seat")
+
+
 class IdentityService:
-    def __init__(self, ctx: Ctx, access: Access, lifetime: Lifetime, common: CommonRoom) -> None:
+    def __init__(
+        self,
+        ctx: Ctx,
+        access: Access,
+        lifetime: Lifetime,
+        common: CommonRoom,
+        ops_access: OpsAccess,
+        guests: Guests,
+    ) -> None:
         self.ctx = ctx
         self.store = ctx.store
         self.access = access
         self.lifetime = lifetime
         self.common = common
+        self.ops_access = ops_access
+        self.guests = guests
 
     # --- authentication -------------------------------------------------------
 
@@ -72,7 +95,9 @@ class IdentityService:
         if ident is None or ident.revoked:
             raise unauthorized()
         await self._touch(ident, clean_machine(machine))
-        return Principal(ns=ident.ns, name=ident.name, role=ident.role, kind=ident.kind)
+        return Principal(
+            ns=ident.ns, name=ident.name, role=ident.role, kind=ident.kind, guest_of=ident.guest_of
+        )
 
     async def _touch(self, ident: Identity, machine: str | None) -> None:
         stamp = now()
@@ -85,8 +110,11 @@ class IdentityService:
     # --- namespaces -----------------------------------------------------------
 
     async def create_namespace(
-        self, req: wire.CreateNamespaceRequest
+        self, op: Operator, req: wire.CreateNamespaceRequest
     ) -> wire.CreateNamespaceResponse:
+        """A person creates it and owns it. The main key manages people only."""
+        if op.person is None:
+            raise forbidden("the main key cannot own namespaces; use a person's key")
         admin_name = self._checked_name(req.admin_name, set())
         tags, description = clean_tags(req.tags), clean_description(req.description)
         ns_id = str(uuid.uuid4())
@@ -95,16 +123,18 @@ class IdentityService:
         )
         code = new_secret(JOIN_PREFIX)
         async with self.store.tx():
+            await require_person(self.store, op.person)
             ns = Namespace(
                 id=ns_id, created_at=now(), title=req.title.strip(),
                 handle=await pick_handle(self.store), tags=tags, description=description,
+                owner=op.person,
             )
             await self.store.namespaces.add(ns)
             await self.store.identities.add(ns.id, admin)
             await self.store.credentials.add(ns.id, self._join_cred(ns.id, admin_name, code))
             room, created = await self.common.ensure(ns.id)
             added = await self.common.add(room, {admin_name})
-        await self.ctx.audit(ns.id, "operator", "namespace.create", admin_name)
+        await self.ctx.audit(ns.id, op.name, "namespace.create", admin_name)
         await self.ctx.emit(
             ns.id, "namespace_created", {"admin": admin_name, "title": ns.title, "handle": ns.handle}
         )
@@ -155,6 +185,8 @@ class IdentityService:
         )
 
     def _check_depth(self, creator: Identity, wanted: Kind) -> Kind:
+        if creator.guest:
+            raise forbidden("guests cannot create agents")
         if creator.kind is Kind.SUBAGENT:
             raise DomainError(ErrorCode.DEPTH_EXCEEDED, "subagents cannot create agents")
         if creator.role is Role.HUMAN:
@@ -253,6 +285,7 @@ class IdentityService:
         resume_template: str | None = None,
         state: State = State.PENDING,
         depends_on: frozenset[str] = frozenset(),
+        guest_of: str | None = None,
     ) -> Identity:
         return Identity(
             ns=ns,
@@ -270,6 +303,7 @@ class IdentityService:
             resume_template=resume_template,
             created_at=now(),
             depends_on=depends_on,
+            guest_of=guest_of,
         )
 
     def _join_cred(self, ns: str, name: str, code: str) -> Credential:
@@ -333,6 +367,8 @@ class IdentityService:
 
     async def rejoin(self, p: Principal, name: str) -> wire.RejoinResponse:
         target = await self._managed_target(p, name)
+        if target.guest:
+            raise forbidden("a guest belongs to its person: it cannot be given a new join code")
         code = new_secret(JOIN_PREFIX)
         await self.store.credentials.add(p.ns, self._join_cred(p.ns, target.name, code))
         await self.ctx.audit(p.ns, p.name, "agent.rejoin", target.name)
@@ -349,6 +385,7 @@ class IdentityService:
         names = [v.name for v in victims]
         for victim in names:
             await self.ctx.notifier.publish(reader_topic(p.ns, victim))
+        await self.guests.sync_for(p.ns, set(names))
         for victim in victims:
             await self.lifetime.release(victim)
         await self.ctx.audit(p.ns, p.name, "agent.revoke", ",".join(names))
@@ -375,35 +412,79 @@ class IdentityService:
         return found
 
     async def _revoke_one(self, ident: Identity) -> None:
-        await self.store.identities.replace(ident.ns, replace(ident, state=State.REVOKED))
-        for cred in await self.store.credentials.list_for(ident.ns, ident.name):
-            if not cred.revoked:
-                await self.store.credentials.replace(ident.ns, replace(cred, revoked=True))
+        await revoke_one(self.store, ident)
 
     # --- humans ---------------------------------------------------------------------
 
-    async def create_human(self, ns_ref: str, name: str) -> wire.HumanResponse:
-        ns_id = (await resolve(self.store, ns_ref)).id
-        ident = await self._human_identity(ns_id, normalize(name))
+    async def create_human(self, op: Operator, ns_ref: str, name: str) -> wire.HumanResponse:
+        """A token for a human seat. The owner: any (non-guest) human name.
+
+        A guest person: its own guest seat, a member of its shared rooms only. The hub
+        picks its name (``human-<person>``); the requested name is ignored, so a guest
+        learns nothing about the names in the namespace.
+        """
+        view = await self.ops_access.view(op, ns_ref)
+        if view.owner:
+            ident = await self._human_identity(view.id, normalize(name))
+        else:
+            ident = await self._guest_seat(view)
         token = new_secret(HUMAN_PREFIX)
-        await self.store.credentials.add(ns_id, self._token_cred(ns_id, ident.name, token))
-        await self.ctx.audit(ns_id, "operator", "human.token", ident.name)
+        await self.store.credentials.add(view.id, self._token_cred(view.id, ident.name, token))
+        await self.ctx.audit(view.id, op.name, "human.token", ident.name)
         return wire.HumanResponse(name=ident.name, token=token)
 
-    async def _human_identity(self, ns: str, name: str) -> Identity:
+    async def _human_identity(self, ns: str, name: str, guest_of: str | None = None) -> Identity:
         current = await self.store.identities.get(ns, name)
         if current is not None:
-            if current.role is not Role.HUMAN or current.revoked:
+            mine = current.role is Role.HUMAN and current.guest_of == guest_of
+            if not mine or current.revoked:
                 raise DomainError(ErrorCode.ALREADY_EXISTS, f"name {name!r} is taken")
             return current
         existing = {i.name for i in await self.store.identities.list(ns)}
         checked = self._checked_name(name, existing, human=True)
         ident = self._new_identity(
             ns, checked, Role.HUMAN, Kind.HUMAN, None, "human", "human operator",
-            state=State.ACTIVE,
+            state=State.ACTIVE, guest_of=guest_of,
         )
         await self.store.identities.add(ns, ident)
         return ident
+
+    async def _guest_seat(self, view: NsView) -> Identity:
+        seat = await self.guests.seat(view.id, view.person)
+        if seat is None:
+            async with self.store.tx():
+                await require_person(self.store, view.person)
+                existing = {i.name for i in await self.store.identities.list(view.id)}
+                name = seat_name(view.person, existing)
+                seat = await self._human_identity(view.id, name, guest_of=view.person)
+            await self.ctx.emit(view.id, "agent_created", {"name": seat.name, "parent": None})
+        live = await self.guests.sync_seat(view.id, view.person)
+        if live is None:
+            raise not_found("namespace")
+        return live
+
+    # --- guests (invitations) ---------------------------------------------------------
+
+    def checked_name(self, raw: str, existing: set[str]) -> str:
+        """An agent name that is valid, free and not confusable with ``existing``."""
+        return self._checked_name(raw, existing)
+
+    async def add_guest_agent(self, ns: str, name: str, person: str) -> str:
+        """Write a pending guest agent (no parent, no contacts, no rooms). Returns its join code.
+
+        Call inside ``store.tx()`` after every check; the caller adds the room.
+        """
+        ident = self._new_identity(
+            ns, name, Role.AGENT, Kind.PROCESS, None, "unknown", "", guest_of=person
+        )
+        await self.store.identities.add(ns, ident)
+        return await self.guest_code(ns, name)
+
+    async def guest_code(self, ns: str, name: str) -> str:
+        """A fresh join code for a guest agent (only its person asks; see invitations)."""
+        code = new_secret(JOIN_PREFIX)
+        await self.store.credentials.add(ns, self._join_cred(ns, name, code))
+        return code
 
     # --- presence / directory ---------------------------------------------------------
 
@@ -463,6 +544,7 @@ class IdentityService:
             tags=sorted(ident.tags),
             provider=ident.provider,
             machine=ident.machine,
+            guest_of=ident.guest_of,
             contacts=[
                 identity_out(identities[c], visible) for c in sorted(contacts) if c in identities
             ],
@@ -485,6 +567,7 @@ class IdentityService:
             name=channel.name,
             members=sorted(m.name for m in members),
             history=channel.history.value,
+            shared_with=await shared_with(self.store, channel.ns, channel.id),
         )
 
     async def directory(

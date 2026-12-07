@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { HUMAN_PREFIX_TEXT, opsApi } from "../api/client";
+import { HUMAN_PREFIX_TEXT, opsApi, type OperatorWhoAmI } from "../api/client";
 import { ErrorBox } from "../components/ErrorBox";
 
 const NAME_RE = /^[a-z][a-z0-9-]{1,31}$/; // aichat_protocol.names.NAME_RE
@@ -14,10 +14,13 @@ function nameProblem(name: string): string | null {
 interface Props {
   initialKey: string | null;
   initialName: string | null;
-  onLogin: (key: string, name: string) => void;
+  onLogin: (key: string, name: string, me: OperatorWhoAmI) => void;
 }
 
-/** Asks for the operator key (checked against GET /ops/namespaces) and the human name. */
+/**
+ * Asks for the operator key (checked with GET /ops/whoami) and the human name.
+ * The main key manages people only, so it needs no name.
+ */
 export function Login({ initialKey, initialName, onLogin }: Props) {
   const [key, setKey] = useState(initialKey ?? "");
   // The field holds only the part after the fixed "human-" prefix.
@@ -31,8 +34,9 @@ export function Login({ initialKey, initialName, onLogin }: Props) {
     setBusy(true);
     setError(null);
     try {
-      await opsApi.checkKey(key.trim());
-      onLogin(key.trim(), cleanName);
+      const me = await opsApi.checkKey(key.trim());
+      if (!me.main && problem) throw new Error(`your name: ${problem}`);
+      onLogin(key.trim(), cleanName, me);
     } catch (exc) {
       setError(exc);
     } finally {
@@ -52,7 +56,9 @@ export function Login({ initialKey, initialName, onLogin }: Props) {
           placeholder="operator key"
           autoComplete="current-password"
         />
-        <p className="muted">Your name. You post as this human in every namespace. It is remembered.</p>
+        <p className="muted">
+          Your name. You post as this human in your namespaces. It is remembered. Not needed for the main key.
+        </p>
         <label className="human-name">
           <span className="human-prefix">{HUMAN_PREFIX_TEXT}</span>
           <input
@@ -64,7 +70,7 @@ export function Login({ initialKey, initialName, onLogin }: Props) {
           />
         </label>
         {problem && <span className="muted small">{problem}</span>}
-        <button type="submit" disabled={busy || !key.trim() || problem !== null}>
+        <button type="submit" disabled={busy || !key.trim()}>
           {busy ? "Checking..." : "Sign in"}
         </button>
         <ErrorBox error={error} />

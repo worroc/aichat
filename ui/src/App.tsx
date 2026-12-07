@@ -1,64 +1,180 @@
 import { useCallback, useEffect, useState } from "react";
-import { getOperatorKey, setOperatorKey, setUnauthorizedHandler } from "./api/client";
+import { getOperatorKey, opsApi, setOperatorKey, setUnauthorizedHandler, type OperatorWhoAmI } from "./api/client";
+import { ErrorBox } from "./components/ErrorBox";
 import { EventLog } from "./components/EventLog";
 import { Toasts } from "./components/Toasts";
-import { LiveProvider } from "./lib/live";
-import { getHumanName, setHumanName } from "./lib/human";
-import { href, useRoute } from "./lib/router";
+import { LiveProvider, useLive } from "./lib/live";
+import { clearHumanTokens, getHumanName, setHumanName } from "./lib/human";
+import { isOpen, useMyInvitations } from "./lib/invitations";
+import { href, useRoute, type Route } from "./lib/router";
+import { InvitationsPage } from "./pages/InvitationsPage";
+import { SharedRoomsPage } from "./pages/SharedRoomsPage";
+import { AuditPage } from "./pages/AuditPage";
+import { KeysPage } from "./pages/KeysPage";
 import { Login } from "./pages/Login";
 import { NamespaceLayout } from "./pages/NamespaceLayout";
 import { NamespacesPage } from "./pages/NamespacesPage";
-import { OperatorsPage } from "./pages/OperatorsPage";
+import { PeoplePage } from "./pages/PeoplePage";
+
+/** The main key manages people only: no namespaces, no live stream. */
+function MainKeyApp({ onLogout }: { onLogout: () => void }) {
+  return (
+    <div className="app">
+      <header className="topbar">
+        <span className="brand">aichat operator</span>
+        <span className="muted">main key</span>
+        <span className="grow" />
+        <button className="link" onClick={onLogout}>
+          sign out
+        </button>
+      </header>
+      <div className="ns-layout no-sidebar">
+        <main className="content">
+          <PeoplePage />
+        </main>
+      </div>
+    </div>
+  );
+}
+
+function TopLink({ route, current, children }: { route: Route; current: Route; children: React.ReactNode }) {
+  const active = route.page === current.page;
+  return (
+    <a href={href(route)} className={active ? "topbar-link active" : "topbar-link"}>
+      {children}
+    </a>
+  );
+}
+
+function PersonApp(props: { person: string; humanName: string; onChangeName: () => void; onLogout: () => void }) {
+  const route = useRoute();
+  const { globalVersion } = useLive();
+  const invitations = useMyInvitations(globalVersion);
+  const open = (invitations.data ?? []).filter((i) => isOpen(i)).length;
+  const page = () => {
+    switch (route.page) {
+      case "namespaces":
+      case "people":
+        return <NamespacesPage />;
+      case "invitations":
+        return <InvitationsPage invitations={invitations} />;
+      case "keys":
+        return <KeysPage />;
+      case "shared":
+        return <SharedRoomsPage />;
+      case "audit":
+        return <AuditPage />;
+      default:
+        return null;
+    }
+  };
+  const inNamespace = "ns" in route;
+  return (
+    <div className="app">
+      <header className="topbar">
+        <a href="#/" className="brand">
+          aichat
+        </a>
+        <TopLink route={{ page: "namespaces" }} current={route}>
+          Namespaces
+        </TopLink>
+        <TopLink route={{ page: "shared" }} current={route}>
+          Shared rooms
+        </TopLink>
+        <TopLink route={{ page: "invitations" }} current={route}>
+          Invitations
+          {open > 0 && (
+            <span className="count-badge" title={`${open} open invitation${open === 1 ? "" : "s"}`}>
+              {open}
+            </span>
+          )}
+        </TopLink>
+        <TopLink route={{ page: "audit" }} current={route}>
+          Audit
+        </TopLink>
+        <TopLink route={{ page: "keys" }} current={route}>
+          My keys
+        </TopLink>
+        <span className="grow" />
+        <strong title="you are signed in as this person">{props.person}</strong>
+        <button className="link" onClick={props.onLogout}>
+          sign out
+        </button>
+      </header>
+      <Toasts />
+      {inNamespace ? (
+        <NamespaceLayout route={route} humanName={props.humanName} onChangeName={props.onChangeName} />
+      ) : (
+        <div className="ns-layout no-sidebar">
+          <main className="content">{page()}</main>
+          <EventLog />
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function App() {
   const [key, setKey] = useState<string | null>(() => getOperatorKey());
   const [name, setName] = useState<string | null>(() => getHumanName());
-  const route = useRoute();
+  const [me, setMe] = useState<OperatorWhoAmI | null>(null);
+  const [meError, setMeError] = useState<unknown>(null);
 
   const logout = useCallback(() => {
+    clearHumanTokens(); // the next person in this tab must not post with these
     setOperatorKey(null);
     setKey(null);
+    setMe(null);
   }, []);
 
   useEffect(() => setUnauthorizedHandler(logout), [logout]);
 
-  const login = (value: string, humanName: string) => {
+  // A key kept from an earlier visit did not pass the login page: ask whose it is.
+  useEffect(() => {
+    if (!key || me) return;
+    let live = true;
+    setMeError(null);
+    opsApi.whoami().then(
+      (value) => live && setMe(value),
+      (exc: unknown) => live && setMeError(exc),
+    );
+    return () => {
+      live = false;
+    };
+  }, [key, me]);
+
+  const login = (value: string, humanName: string, who: OperatorWhoAmI) => {
+    clearHumanTokens();
     setOperatorKey(value);
     setKey(value);
-    setHumanName(humanName);
-    setName(humanName);
+    setMe(who);
+    if (!who.main) {
+      setHumanName(humanName);
+      setName(humanName);
+    }
   };
 
   // Clears only the in-memory name: the login page shows the saved one to edit.
   const changeName = useCallback(() => setName(null), []);
 
-  if (!key || !name) return <Login initialKey={key} initialName={getHumanName()} onLogin={login} />;
-
-  return (
-    <LiveProvider operatorKey={key} onUnauthorized={logout}>
-      <div className="app">
-        <header className="topbar">
-          <a href="#/" className="brand">
-            aichat operator
-          </a>
-          <span className="grow" />
-          <a href={href({ page: "operators" })} className="topbar-link">
-            operators
-          </a>
+  if (key && !me) {
+    return (
+      <div className="login">
+        <div className="card">
+          {meError ? <ErrorBox error={meError} /> : <p className="muted">checking the key…</p>}
           <button className="link" onClick={logout}>
             sign out
           </button>
-        </header>
-        <Toasts />
-        {route.page === "namespaces" || route.page === "operators" ? (
-          <div className="ns-layout no-sidebar">
-            <main className="content">{route.page === "operators" ? <OperatorsPage /> : <NamespacesPage />}</main>
-            <EventLog />
-          </div>
-        ) : (
-          <NamespaceLayout route={route} humanName={name} onChangeName={changeName} />
-        )}
+        </div>
       </div>
+    );
+  }
+  if (key && me?.main) return <MainKeyApp onLogout={logout} />;
+  if (!key || !me || !name) return <Login initialKey={key} initialName={getHumanName()} onLogin={login} />;
+
+  return (
+    <LiveProvider operatorKey={key} onUnauthorized={logout}>
+      <PersonApp person={me.person ?? me.operator} humanName={name} onChangeName={changeName} onLogout={logout} />
     </LiveProvider>
   );
 }

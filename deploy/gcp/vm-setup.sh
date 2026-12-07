@@ -42,7 +42,7 @@ WantedBy=multi-user.target
 UNIT
 
 # `sudo aichat-server ...` runs the hub's command as the aichat user, with the
-# service's settings (for example: sudo aichat-server operator add bob).
+# service's settings (for example: sudo aichat-server person add bob).
 cat > /usr/local/bin/aichat-server <<'WRAP'
 #!/bin/sh
 cd /var/lib/aichat

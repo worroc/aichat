@@ -8,7 +8,7 @@ from aichat_server.domain import Namespace
 from aichat_server.main import create_app
 from aichat_server.service.handles import ADJECTIVES, ANIMALS, NOUNS, THINGS, new_handle
 from aichat_server.store.sqlite import SqliteStore
-from conftest import OP_KEY, code_of
+from conftest import OP_KEY, PERSON, code_of
 from fastapi.testclient import TestClient
 
 HANDLE_RE = re.compile(r"^[a-z]+-[a-z]+(-\d+)?$")
@@ -117,7 +117,8 @@ async def test_agents_never_see_tags_or_description(hub, client):
 
 async def test_old_namespaces_get_a_handle(app, client, hub):
     store = app.state.services.ctx.store
-    await store.namespaces.add(Namespace(id="old-ns", created_at=datetime.now(UTC), title="old"))
+    old = Namespace(id="old-ns", created_at=datetime.now(UTC), title="old", owner=PERSON)
+    await store.namespaces.add(old)
     assert await app.state.services.ops.assign_missing_handles() != []
     got = (await client.get("/ops/namespaces/old-ns", headers=hub.op)).json()
     assert HANDLE_RE.fullmatch(got["handle"])
@@ -132,6 +133,9 @@ async def test_hub_start_assigns_missing_handles(tmp_path):
     await store.namespaces.add(Namespace(id="old-ns", created_at=datetime.now(UTC)))
     await store.close()
     app = create_app(Settings(operator_key=OP_KEY, store="sqlite", db_path=path))
-    with TestClient(app) as tc:
-        got = tc.get("/ops/namespaces/old-ns", headers={"X-Operator-Key": OP_KEY}).json()
-    assert HANDLE_RE.fullmatch(got["handle"])
+    with TestClient(app):
+        pass
+    again = SqliteStore(path)
+    got = await again.namespaces.get("old-ns")
+    await again.close()
+    assert HANDLE_RE.fullmatch(got.handle)

@@ -1,5 +1,6 @@
 """CLI tests against a real hub running in a background thread."""
 
+import asyncio
 import json
 import os
 import queue
@@ -9,6 +10,7 @@ import subprocess
 import threading
 import time
 import uuid
+from datetime import UTC, datetime
 
 import pytest
 import typer
@@ -29,10 +31,28 @@ from aichat_client.machine import machine_id
 from aichat_client.profile import load_profile
 from aichat_server import tls
 from aichat_server.config import Settings
+from aichat_server.domain import OperatorKey, Person
+from aichat_server.security import hash_secret
 from aichat_server.main import create_app
 from typer.testing import CliRunner
 
-OP = "cli-op-key"
+OP = "cli-op-key"  # the hub's main key: it manages people only
+PERSON_KEY = "aic_op_cli-person-key-for-tests"  # the key of the person "tester", who owns namespaces
+
+
+def _with_person(app):
+    """Store the test person and its key's hash in the hub's (memory) store before it starts."""
+    store = app.state.services.ctx.store
+    stamp = datetime.now(UTC)
+
+    async def add() -> None:
+        await store.people.add(Person(name="tester", created_at=stamp))
+        await store.operator_keys.add(
+            OperatorKey(hash=hash_secret(PERSON_KEY), person="tester", name="default", created_at=stamp)
+        )
+
+    asyncio.run(add())
+    return app
 
 
 def _free_port() -> int:
@@ -46,7 +66,7 @@ def hub_url():
     port = _free_port()
     settings = Settings(operator_key=OP, store="memory", rate_per_sec=10_000, rate_burst=10_000,
                         join_rate_per_sec=10_000, join_rate_burst=10_000)
-    config = uvicorn.Config(create_app(settings), host="127.0.0.1", port=port, log_level="warning")
+    config = uvicorn.Config(_with_person(create_app(settings)), host="127.0.0.1", port=port, log_level="warning")
     server = uvicorn.Server(config)
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
@@ -61,7 +81,7 @@ def hub_url():
 def cli(hub_url, tmp_path, monkeypatch):
     monkeypatch.setenv("AICHAT_HOME", str(tmp_path))
     monkeypatch.setenv("AICHAT_URL", hub_url)
-    monkeypatch.setenv("AICHAT_OPERATOR_KEY", OP)
+    monkeypatch.setenv("AICHAT_OPERATOR_KEY", PERSON_KEY)
     for var in ("AICHAT_TOKEN", "AICHAT_PROFILE", "AICHAT_JOIN", "AICHAT_REQUIRE_PROFILE", "AICHAT_MACHINE"):
         monkeypatch.delenv(var, raising=False)
     runner = CliRunner()
@@ -341,7 +361,7 @@ def test_session_start_refuses_title_without_login(cli):
 def test_operator_key_from_file(cli, tmp_path, monkeypatch):
     monkeypatch.delenv("AICHAT_OPERATOR_KEY")
     assert "operator key required" in cli("ops", "ns-list", code=1).output
-    (tmp_path / "operator_key").write_text(OP + "\n")
+    (tmp_path / "operator_key").write_text(PERSON_KEY + "\n")
     cli("ops", "ns-list")
 
 
@@ -350,7 +370,7 @@ def test_operator_key_dev_mode_reads_only_the_dev_file(cli, tmp_path, monkeypatc
     monkeypatch.setenv("AICHAT_DEV", "1")
     (tmp_path / "operator_key").write_text(OP + "\n")
     assert "operator_key.dev" in cli("ops", "ns-list", code=1).output
-    (tmp_path / "operator_key.dev").write_text(OP + "\n")
+    (tmp_path / "operator_key.dev").write_text(PERSON_KEY + "\n")
     cli("ops", "ns-list")
 
 
@@ -381,7 +401,7 @@ def tls_hub_url(tmp_path):
     tls.make(certs, [])
     port = _free_port()
     settings = Settings(operator_key=OP, store="memory")
-    config = uvicorn.Config(create_app(settings), host="127.0.0.1", port=port, log_level="warning",
+    config = uvicorn.Config(_with_person(create_app(settings)), host="127.0.0.1", port=port, log_level="warning",
                             ssl_certfile=str(certs / "cert.pem"), ssl_keyfile=str(certs / "key.pem"))
     server = uvicorn.Server(config)
     threading.Thread(target=server.run, daemon=True).start()
@@ -623,11 +643,12 @@ def test_room_list_and_show_json(cli):
     _agent(cli, "alice", "--tags", "designer")
     rooms = cli.json("--profile", "alice", "room", "list")["rooms"]
     assert [r["name"] for r in rooms] == ["common"]
-    assert set(rooms[0]) == {"name", "history", "created_at", "last_message_at", "members"}
+    assert set(rooms[0]) == {"name", "history", "created_at", "last_message_at", "members", "shared_with"}
     shown = cli.json("--profile", "main", "room", "show", "common")
     assert shown["members"] == [
-        {"name": "alice", "role": "agent", "kind": "process", "state": "active", "tags": ["designer"]},
-        {"name": "main", "role": "admin", "kind": "process", "state": "active", "tags": []},
+        {"name": "alice", "role": "agent", "kind": "process", "state": "active", "tags": ["designer"],
+         "guest_of": None},
+        {"name": "main", "role": "admin", "kind": "process", "state": "active", "tags": [], "guest_of": None},
     ]
     assert cli.json("--profile", "main", "room", "members", "common") == shown
     assert "#common" in cli("--profile", "main", "room", "list").stdout
@@ -657,6 +678,108 @@ def test_ops_rooms_agents_and_backfill(cli):
     cli("--profile", "main", "room", "remove", "common", "alice")
     assert cli.json("ops", "common-backfill", "--ns", ns) == [{"ns": ns, "created": False, "added": ["alice"]}]
     assert "added=-" in cli("ops", "common-backfill", "--ns", ns).stdout
+
+
+# --- people, keys, invitations and shared rooms ----------------------------------------------
+
+
+def _person(cli) -> tuple[str, str]:
+    """A new person, made with the main key; returns (name, key)."""
+    name = f"p{uuid.uuid4().hex[:8]}"
+    made = cli.json("ops", "people", "add", name, "--key-name", "lap", "--operator-key", OP)
+    assert made["name"] == name and made["key_name"] == "lap" and made["key"].startswith("aic_op_")
+    return name, made["key"]
+
+
+def handle_of(cli, ns: str) -> str:
+    return next(n["handle"] for n in cli.json("ops", "ns-list") if n["id"] == ns)
+
+
+def test_whoami_people_and_keys(cli):
+    assert cli.json("ops", "whoami", "--operator-key", OP)["main"] is True
+    assert "main key" in cli("ops", "whoami", "--operator-key", OP).stdout
+    assert cli("ops", "whoami").stdout.strip() == "tester (key default)"
+    name, key = _person(cli)
+    assert "shown only once" in cli("ops", "people", "add", f"x{name}", "--operator-key", OP).stdout
+    assert {name, "tester"} <= {p["name"] for p in cli.json("ops", "people")}
+    cli("ops", "people", "add", "nobody", code=5)  # a person cannot add people
+    assert [k["name"] for k in cli.json("ops", "keys", "--operator-key", key)] == ["lap"]
+    added = cli.json("ops", "keys", "add", "lx", "--operator-key", key)
+    assert added["name"] == "lx" and added["key"].startswith("aic_op_")
+    assert cli("ops", "whoami", "--operator-key", added["key"]).stdout.strip() == f"{name} (key lx)"
+    cli("ops", "keys", "rm", "lap", "--operator-key", key)
+    cli("ops", "keys", "rm", "lx", "--operator-key", added["key"], code=5)  # the last key stays
+    reset = cli.json("ops", "people", "reset", name, "--yes", "--key-name", "lx", "--operator-key", OP)
+    cli("ops", "whoami", "--operator-key", added["key"], code=6)  # old keys stop
+    added = {"key": reset["key"]}
+    assert cli("ops", "whoami", "--operator-key", reset["key"]).stdout.strip() == f"{name} (key lx)"
+    cli("ops", "people", "rm", name, "--yes", "--operator-key", OP)
+    cli("ops", "whoami", "--operator-key", added["key"], code=6)
+    assert name not in {p["name"] for p in cli.json("ops", "people")}
+
+
+def test_share_accept_join_and_shared_marks(cli, monkeypatch):
+    ns = _admin_ns(cli)
+    cli("--profile", "main", "room", "create", "dev")
+    ari, ari_key = _person(cli)
+    invited = cli.json("ops", "share", "dev", "--with", ari, "--message", "help us", "--ns", ns)
+    assert invited["agent_name"] == f"{ari}-guest" and invited["state"] == "open"
+    assert "open" in cli("--profile", "main", "ops", "invitations").stdout  # ns from --profile
+    cli("ops", "share", "dev", "--with", ari, "--ns", ns, code=1)  # already open (already_exists)
+    monkeypatch.setenv("AICHAT_OPERATOR_KEY", ari_key)
+    listed = cli("invitations", "--wait", "1").stdout
+    assert "tester invites you to #dev" in listed and "message: help us" in listed
+    accepted = cli("invitations", "accept", invited["id"]).stdout
+    code = next(line.split(": ")[1] for line in accepted.splitlines() if line.startswith("join code"))
+    handle = next(n["handle"] for n in cli.json("ops", "ns-list", "--operator-key", PERSON_KEY) if n["id"] == ns)
+    guest = f"{handle}-{ari}-guest"  # the profile: the agent name repeats across namespaces
+    assert f"aichat --profile {guest} join {code}" in accepted
+    cli("invitations", "accept", invited["id"], code=3)  # only once
+    cli("--profile", guest, "join", code)
+    shared = [n for n in cli.json("ops", "ns-list") if n["shared"]]
+    assert [(n["id"], n["shared_rooms"]) for n in shared] == [(ns, ["dev"])]
+    assert "[shared with you by tester]" in cli("ops", "ns-list").stdout
+    assert "(you are a guest here" in cli("--profile", guest, "me").stdout
+    monkeypatch.setenv("AICHAT_OPERATOR_KEY", PERSON_KEY)
+    assert f"shared: {ari}" in cli("--profile", "main", "room", "list").stdout
+    assert f"#dev (shared: {ari})" in cli("--profile", "main", "me").stdout
+    assert f"shared: {ari}" in cli("ops", "ns-list").stdout
+    cli("--profile", "main", "send", "--room", "dev", "hello guest")
+    inbox = cli("--profile", guest, "inbox").stdout
+    assert "hello guest" in inbox and envelope.SHARED in inbox
+    assert "#common" not in cli("--profile", guest, "me").stdout
+
+
+def test_admin_share_cancel_decline_and_leave(cli, monkeypatch):
+    ns = _admin_ns(cli)
+    cli("--profile", "main", "room", "create", "dev")
+    cli("--profile", "main", "room", "create", "ops")
+    bob, bob_key = _person(cli)
+    first = cli.json("--profile", "main", "share", "dev", "--with", bob, "--agent", "bobby")
+    assert first["inviter"] == "main" and first["agent_name"] == "bobby"
+    cancelled = cli.json("ops", "invitations", "cancel", first["id"], "--ns", ns)
+    assert cancelled["state"] == "cancelled"
+    second = cli.json("ops", "share", "ops", "--with", bob, "--ns", ns)
+    third = cli.json("ops", "share", "dev", "--with", bob, "--ns", ns)
+    monkeypatch.setenv("AICHAT_OPERATOR_KEY", bob_key)
+    assert {i["id"] for i in cli.json("invitations")} == {second["id"], third["id"]}
+    assert "declined" in cli("invitations", "decline", second["id"]).stdout
+    assert cli.json("invitations", "accept", third["id"])["join_code"]
+    assert [i["state"] for i in cli.json("invitations", "--all")] == ["accepted"]
+    assert cli.json("invitations") == []
+    fresh = cli("invitations", "code", ns, f"{bob}-guest").stdout
+    assert f"--profile {handle_of(cli, ns)}-{bob}-guest join aic_join_" in fresh
+    cli("invitations", "code", ns, "main", code=4)  # not a guest agent of bob
+    left = cli.json("invitations", "leave", ns)
+    assert left["ns_id"] == ns and f"{bob}-guest" in left["revoked"]
+    assert not [n for n in cli.json("ops", "ns-list") if n["shared"]]
+
+
+def test_envelope_marks_shared_room():
+    msg = {"id": "m1", "sender": "a", "sender_role": "agent", "channel": "#dev", "kind": "information",
+           "seq": 1, "time": "t", "text": "hi", "shared": True}
+    assert envelope.render(msg).splitlines()[1] == envelope.SHARED
+    assert envelope.SHARED not in envelope.render({**msg, "shared": False})
 
 
 # --- aichat listen ------------------------------------------------------------------------------

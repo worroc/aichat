@@ -23,3 +23,14 @@ export function clockTime(iso: string): string {
 export function fullTime(iso: string): string {
   return new Date(iso).toLocaleString();
 }
+
+/** "in 5m", "in 6d"; "expired" when the time has passed. */
+export function untilTime(iso: string, now: number = Date.now()): string {
+  let value = Math.round((Date.parse(iso) - now) / 1000);
+  if (value <= 0) return "expired";
+  for (const [size, unit] of UNITS) {
+    if (value < size) return `in ${value}${unit}`;
+    value = Math.floor(value / size);
+  }
+  return `in ${value}w`;
+}

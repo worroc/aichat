@@ -32,12 +32,16 @@ from ..domain import (
     Event,
     IdempotencyRecord,
     Identity,
+    Invitation,
+    InvitationState,
     Membership,
     Message,
     MessageFilter,
     MessageMetadata,
     Namespace,
     NewMessage,
+    OperatorKey,
+    Person,
     not_found,
 )
 
@@ -420,8 +424,11 @@ class MemoryAudit:
     async def add(self, ns: str, entry: AuditEntry) -> None:
         self._items[ns].append(entry)
 
-    async def list(self, ns: str, limit: int = 200) -> list[AuditEntry]:
-        return self._items.get(ns, [])[-limit:]
+    async def list(
+        self, ns: str, limit: int = 200, since: datetime | None = None, until: datetime | None = None
+    ) -> list[AuditEntry]:
+        found = [e for e in self._items.get(ns, []) if _in_range(e.ts, since, until)]
+        return found[-limit:]
 
     def _drop(self, ns: str) -> None:
         self._items.pop(ns, None)
@@ -432,9 +439,11 @@ class MemoryEvents:
         self._items: list[Event] = []
         self._seqs: list[int] = []
         self._counter = itertools.count(1)
+        self._last = 0
 
     async def add(self, ns: str | None, type_: str, data: dict[str, Any]) -> Event:
-        event = Event(seq=next(self._counter), time=_now(), ns=ns, type=type_, data=data)
+        self._last = next(self._counter)
+        event = Event(seq=self._last, time=_now(), ns=ns, type=type_, data=data)
         self._items.append(event)
         self._seqs.append(event.seq)
         return event
@@ -447,9 +456,111 @@ class MemoryEvents:
         start = bisect.bisect_right(self._seqs, after_seq)
         return self._items[start : start + limit]
 
+    async def last_seq(self) -> int:
+        return self._last
+
+    async def delete_global_for_owner(self, owner: str) -> int:
+        before = len(self._items)
+        self._items = [e for e in self._items if not _global_of(e, owner)]
+        self._seqs = [e.seq for e in self._items]
+        return before - len(self._items)
+
     def _drop(self, ns: str) -> None:
         self._items = [e for e in self._items if e.ns != ns]
         self._seqs = [e.seq for e in self._items]
+
+
+def _global_of(event: Event, owner: str) -> bool:
+    return event.ns is None and event.data.get("owner") == owner
+
+
+class MemoryPeople:
+    def __init__(self) -> None:
+        self._items: dict[str, Person] = {}
+
+    async def add(self, person: Person) -> None:
+        if person.name in self._items:
+            raise DomainError(ErrorCode.ALREADY_EXISTS, f"person {person.name!r} exists")
+        self._items[person.name] = person
+
+    async def get(self, name: str) -> Person | None:
+        return self._items.get(name)
+
+    async def list(self) -> list[Person]:
+        return sorted(self._items.values(), key=lambda p: p.name)
+
+    async def delete(self, name: str) -> None:
+        self._items.pop(name, None)
+
+
+class MemoryOperatorKeys:
+    def __init__(self) -> None:
+        self._items: dict[str, OperatorKey] = {}
+
+    async def add(self, key: OperatorKey) -> None:
+        taken = any(k.person == key.person and k.name == key.name for k in self._items.values())
+        if taken or key.hash in self._items:
+            raise DomainError(ErrorCode.ALREADY_EXISTS, f"key {key.name!r} exists")
+        self._items[key.hash] = key
+
+    async def find(self, key_hash: str) -> OperatorKey | None:
+        return self._items.get(key_hash)
+
+    async def list_for(self, person: str) -> list[OperatorKey]:
+        found = [k for k in self._items.values() if k.person == person]
+        return sorted(found, key=lambda k: k.name)
+
+    async def delete(self, person: str, name: str) -> None:
+        for digest in [h for h, k in self._items.items() if k.person == person and k.name == name]:
+            del self._items[digest]
+
+
+class MemoryInvitations:
+    def __init__(self) -> None:
+        self._items: dict[str, Invitation] = {}
+
+    async def add(self, ns: str, invitation: Invitation) -> None:
+        if invitation.id in self._items:
+            raise DomainError(ErrorCode.ALREADY_EXISTS, "invitation exists")
+        self._items[invitation.id] = replace(invitation, ns=ns)
+
+    async def get(self, ns: str, invitation_id: str) -> Invitation | None:
+        found = self._items.get(invitation_id)
+        return found if found is not None and found.ns == ns else None
+
+    async def list(self, ns: str) -> list[Invitation]:
+        return _oldest_first(i for i in self._items.values() if i.ns == ns)
+
+    async def list_for_person(self, person: str) -> list[Invitation]:
+        return _oldest_first(i for i in self._items.values() if i.person == person)
+
+    async def delete_for_person(self, person: str) -> None:
+        for key in [k for k, i in self._items.items() if i.person == person]:
+            del self._items[key]
+
+    async def set_state(
+        self, ns: str, invitation_id: str, expected: InvitationState, state: InvitationState
+    ) -> bool:
+        found = await self.get(ns, invitation_id)
+        if found is None or found.state is not expected:
+            return False
+        self._items[invitation_id] = replace(found, state=state)
+        return True
+
+    async def delete(self, ns: str, invitation_id: str, expected: InvitationState) -> bool:
+        found = await self.get(ns, invitation_id)
+        if found is None or found.state is not expected:
+            return False
+        del self._items[invitation_id]
+        return True
+
+    def _drop(self, ns: str) -> None:
+        for key in [k for k, i in self._items.items() if i.ns == ns]:
+            del self._items[key]
+
+
+def _oldest_first(items) -> list[Invitation]:
+    return sorted(items, key=lambda i: (i.created_at, i.id))
 
 
 class MemoryStore:
@@ -466,6 +577,9 @@ class MemoryStore:
         self.idempotency = MemoryIdempotency()
         self.audit = MemoryAudit()
         self.events = MemoryEvents()
+        self.people = MemoryPeople()
+        self.operator_keys = MemoryOperatorKeys()
+        self.invitations = MemoryInvitations()
         self._lock = asyncio.Lock()
 
     async def open(self) -> None:
@@ -478,7 +592,7 @@ class MemoryStore:
         repos = (
             self.identities, self.credentials, self.contacts, self.channels, self.memberships,
             self.messages, self.blobs, self.pointers, self.idempotency, self.audit, self.events,
-            self.namespaces,
+            self.invitations, self.namespaces,
         )
         for repo in repos:
             repo._drop(ns)
@@ -487,3 +601,7 @@ class MemoryStore:
     async def tx(self) -> AsyncIterator[None]:
         async with self._lock:
             yield
+
+
+def _in_range(ts: datetime, since: datetime | None, until: datetime | None) -> bool:
+    return (since is None or ts >= since) and (until is None or ts < until)

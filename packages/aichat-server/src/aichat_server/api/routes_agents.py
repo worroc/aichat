@@ -50,6 +50,16 @@ async def remove_member(room: str, name: str, p: AdminDep, services: ServicesDep
     return await services.rooms.remove_member(p, room, name)
 
 
+@router.post("/admin/invitations", response_model=wire.InvitationOut)
+async def invite(
+    req: wire.CreateInvitationRequest, p: AdminDep, services: ServicesDep, key: IdempotencyKey = None
+):
+    """Invite a person to a room of the admin's namespace (from its token)."""
+    return await idempotent(
+        services, p, key, "admin.invitations", req, lambda: services.invitations.invite_as_admin(p, req)
+    )
+
+
 @router.post("/admin/contacts")
 async def add_contact(req: wire.ContactRequest, p: AdminDep, services: ServicesDep) -> dict:
     await services.rooms.add_contact(p, req)

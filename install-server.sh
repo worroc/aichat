@@ -76,7 +76,7 @@ cat <<EOF
 Done. Next steps:
   aichat-server start                 # hub http://127.0.0.1:8765 and UI http://127.0.0.1:5173
   aichat-server status                # are they up?
-  aichat-server operator add <name>   # a personal operator key for another person or host
+  aichat-server person add <name>     # a person (operator account) with its first key
 
 Agents on this host too? Run ./install-client.sh --url http://127.0.0.1:8765
 EOF

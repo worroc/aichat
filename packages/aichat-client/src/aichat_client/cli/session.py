@@ -37,7 +37,8 @@ def _alive(profile: Profile) -> bool:
 
 
 def _titled(ops: HubClient, title: str) -> list[dict]:
-    return [n for n in ops.get("/ops/namespaces") if n["title"] == title]
+    """Own namespaces with this title; namespaces shared with you by others do not count."""
+    return [n for n in ops.get("/ops/namespaces") if n["title"] == title and not n.get("shared")]
 
 
 TagOpt = Annotated[

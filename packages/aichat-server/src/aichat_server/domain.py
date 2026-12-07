@@ -1,6 +1,6 @@
 """Domain objects. Frozen dataclasses, independent of the HTTP schemas."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from enum import StrEnum
 from typing import Any
@@ -64,6 +64,7 @@ class Namespace:
     handle: str = ""  # "blue-raccoon": memorable, unique per hub, never changes ("" until assigned)
     tags: tuple[str, ...] = ()
     description: str = ""
+    owner: str = ""  # the person who created it; "" = legacy, hidden from every operator
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,6 +91,11 @@ class Identity:
     machine: str | None = None  # the host it last called from; None: unknown (old client)
     cwd: str | None = None  # the dir it was started in (for reinstating it)
     command: str | None = None  # the command it was started with (for reinstating it)
+    guest_of: str | None = None  # a guest: the person (operator account) it belongs to
+
+    @property
+    def guest(self) -> bool:
+        return self.guest_of is not None
 
     @property
     def revoked(self) -> bool:
@@ -99,6 +105,54 @@ class Identity:
     def closed(self) -> bool:
         """Finished for good: it will never read or answer again."""
         return self.state in {State.DONE, State.REVOKED}
+
+
+class InvitationState(StrEnum):
+    OPEN = "open"
+    ACCEPTED = "accepted"
+    DECLINED = "declined"
+    CANCELLED = "cancelled"
+    EXPIRED = "expired"
+
+
+@dataclass(frozen=True, slots=True)
+class Person:
+    """An operator account. Not stored in any namespace."""
+
+    name: str
+    created_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class OperatorKey:
+    """One of a person's operator keys. Only the sha256 of the key is kept."""
+
+    hash: str
+    person: str
+    name: str
+    created_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class Invitation:
+    """An invitation for ``person`` to put a guest agent into ``room`` of namespace ``ns``."""
+
+    id: str
+    ns: str
+    room: str
+    person: str
+    agent_name: str
+    message: str
+    inviter: str  # a person name, or the name of the admin agent that invited
+    created_at: datetime
+    expires_at: datetime
+    state: InvitationState = InvitationState.OPEN
+
+    def current(self, at: datetime) -> "Invitation":
+        """The invitation with an open one past its time shown as expired."""
+        if self.state is InvitationState.OPEN and self.expires_at <= at:
+            return replace(self, state=InvitationState.EXPIRED)
+        return self
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,6 +183,8 @@ class Membership:
     channel_id: str
     name: str
     joined_seq: int
+    # the global event seq when the member joined: a guest sees no older event of the room
+    joined_event: int = 0
 
 
 @dataclass(frozen=True, slots=True)

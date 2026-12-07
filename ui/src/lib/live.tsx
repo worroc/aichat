@@ -23,6 +23,10 @@ const REFRESH_TYPES = new Set([
   "namespace_updated",
   "contact_added",
   "contact_removed",
+  "invitation_created",
+  "invitation_accepted",
+  "invitation_declined",
+  "invitation_cancelled",
 ]);
 
 const DEBOUNCE_MS = 400;

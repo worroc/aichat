@@ -4,11 +4,12 @@ import asyncio
 import inspect
 import sqlite3
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 from aichat_protocol.errors import ErrorCode
 from aichat_server.domain import (
+    AuditEntry,
     Blob,
     Channel,
     ChannelKind,
@@ -17,11 +18,16 @@ from aichat_server.domain import (
     History,
     Identity,
     Kind,
+    Membership,
     MessageFilter,
     MessageMetadata,
+    Invitation,
+    InvitationState,
     MsgKind,
     Namespace,
     NewMessage,
+    OperatorKey,
+    Person,
     Ref,
     Role,
     State,
@@ -168,7 +174,7 @@ async def test_identity_lifetime_fields_round_trip(make_store):
         ns="ns1", uid="u1", name="lead", role=Role.AGENT, kind=Kind.PROCESS, parent="main",
         depth=0, state=State.ACTIVE, tags=frozenset(), provider="claude", description="",
         session_ref=None, resume_template=None, created_at=datetime.now(UTC),
-        depends_on=frozenset({"r1", "r2"}),
+        depends_on=frozenset({"r1", "r2"}), guest_of="ari",
     )
     await store.identities.add("ns1", ident)
     assert await store.identities.get("ns1", "lead") == ident
@@ -258,10 +264,10 @@ async def test_set_metadata_changes_only_the_metadata(make_store):
 
 async def test_sqlite_adds_machine_columns_to_an_old_file(tmp_path):
     path = tmp_path / "old.db"
-    old = SCHEMA.replace("    machine TEXT, cwd TEXT, command TEXT, PRIMARY KEY", "    PRIMARY KEY").replace(
+    old = SCHEMA.replace("    machine TEXT, cwd TEXT, command TEXT,\n    guest_of TEXT, PRIMARY KEY", "    PRIMARY KEY").replace(
         "    sender_machine TEXT, metadata TEXT, UNIQUE", "    UNIQUE"
     )
-    assert old != SCHEMA
+    assert old != SCHEMA and "guest_of" not in old
     conn = sqlite3.connect(path)
     conn.executescript(old)
     conn.close()
@@ -270,7 +276,7 @@ async def test_sqlite_adds_machine_columns_to_an_old_file(tmp_path):
         ns="ns1", uid="u1", name="lead", role=Role.AGENT, kind=Kind.PROCESS, parent=None,
         depth=0, state=State.ACTIVE, tags=frozenset(), provider="p", description="",
         session_ref=None, resume_template=None, created_at=datetime.now(UTC), machine="pc-a",
-        cwd="/w", command="claude",
+        cwd="/w", command="claude", guest_of="ari",
     )
     await store.identities.add("ns1", ident)
     assert await store.identities.get("ns1", "lead") == ident
@@ -286,7 +292,7 @@ async def test_namespace_labels_round_trip(make_store):
     store = make_store()
     ns = Namespace(
         id="ns1", created_at=datetime.now(UTC), title="t", handle="blue-raccoon",
-        tags=("neocloud-flex", "ab#154519"), description="one goal",
+        tags=("neocloud-flex", "ab#154519"), description="one goal", owner="ilya",
     )
     await store.namespaces.add(ns)
     assert await store.namespaces.get("ns1") == ns
@@ -302,7 +308,7 @@ async def test_sqlite_adds_namespace_label_columns_to_an_old_file(tmp_path):
     path = tmp_path / "old.db"
     old = SCHEMA.replace(
         "title TEXT NOT NULL DEFAULT '',\n    handle TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '[]',\n"
-        "    description TEXT NOT NULL DEFAULT ''\n",
+        "    description TEXT NOT NULL DEFAULT '',\n    owner TEXT NOT NULL DEFAULT ''\n",
         "title TEXT NOT NULL DEFAULT ''\n",
     )
     assert old != SCHEMA
@@ -313,7 +319,162 @@ async def test_sqlite_adds_namespace_label_columns_to_an_old_file(tmp_path):
     conn.close()
     store = SqliteStore(str(path))
     got = await store.namespaces.get("ns1")
-    assert (got.title, got.handle, got.tags, got.description) == ("old", "", (), "")
-    await store.namespaces.replace(replace(got, handle="red-fox", tags=("x",)))
-    assert (await store.namespaces.get("ns1")).handle == "red-fox"
+    assert (got.title, got.handle, got.tags, got.description, got.owner) == ("old", "", (), "", "")
+    await store.namespaces.replace(replace(got, handle="red-fox", tags=("x",), owner="ilya"))
+    changed = await store.namespaces.get("ns1")
+    assert (changed.handle, changed.owner) == ("red-fox", "ilya")
     await store.close()
+
+
+async def test_people_add_get_list_delete(make_store):
+    store = make_store()
+    now = datetime.now(UTC)
+    await store.people.add(Person(name="zoe", created_at=now))
+    await store.people.add(Person(name="ari", created_at=now))
+    with pytest.raises(DomainError) as err:
+        await store.people.add(Person(name="ari", created_at=now))
+    assert err.value.code == ErrorCode.ALREADY_EXISTS
+    assert [p.name for p in await store.people.list()] == ["ari", "zoe"]
+    assert await store.people.get("ari") == Person(name="ari", created_at=now)
+    await store.people.delete("ari")
+    assert await store.people.get("ari") is None
+    await store.people.delete("nobody")
+
+
+async def test_operator_keys_by_hash_and_person(make_store):
+    store = make_store()
+    now = datetime.now(UTC)
+    laptop = OperatorKey(hash="h1", person="ilya", name="laptop", created_at=now)
+    await store.operator_keys.add(laptop)
+    await store.operator_keys.add(OperatorKey(hash="h2", person="ilya", name="lx", created_at=now))
+    await store.operator_keys.add(OperatorKey(hash="h3", person="ari", name="laptop", created_at=now))
+    for dup in (OperatorKey(hash="h9", person="ilya", name="lx", created_at=now), replace(laptop, name="x")):
+        with pytest.raises(DomainError) as err:
+            await store.operator_keys.add(dup)
+        assert err.value.code == ErrorCode.ALREADY_EXISTS
+    assert await store.operator_keys.find("h1") == laptop
+    assert await store.operator_keys.find("nope") is None
+    assert [k.name for k in await store.operator_keys.list_for("ilya")] == ["laptop", "lx"]
+    await store.operator_keys.delete("ilya", "laptop")
+    assert await store.operator_keys.find("h1") is None
+    assert await store.operator_keys.find("h3") is not None
+
+
+def _invitation(inv_id: str, ns: str = "ns1", person: str = "ari", **kw) -> Invitation:
+    now = datetime.now(UTC)
+    return Invitation(
+        id=inv_id, ns=ns, room="dev", person=person, agent_name="ari-guest", message="hi",
+        inviter="ilya", created_at=kw.pop("created_at", now), expires_at=now, **kw,
+    )
+
+
+async def test_invitations_round_trip_and_compare_and_set(make_store):
+    store = make_store()
+    first = _invitation("i1")
+    await store.invitations.add("ns1", first)
+    await store.invitations.add("ns2", _invitation("i2", ns="ns2"))
+    await store.invitations.add("ns1", _invitation("i3", person="zoe"))
+    assert await store.invitations.get("ns1", "i1") == first
+    assert await store.invitations.get("ns2", "i1") is None
+    assert [i.id for i in await store.invitations.list("ns1")] == ["i1", "i3"]
+    assert [i.id for i in await store.invitations.list_for_person("ari")] == ["i1", "i2"]
+    open_, accepted = InvitationState.OPEN, InvitationState.ACCEPTED
+    assert await store.invitations.set_state("ns1", "i1", open_, accepted)
+    assert not await store.invitations.set_state("ns1", "i1", open_, accepted)
+    assert not await store.invitations.set_state("ns2", "i3", open_, accepted)
+    assert (await store.invitations.get("ns1", "i1")).state is accepted
+    assert not await store.invitations.delete("ns1", "i1", open_)  # not open any more
+    assert not await store.invitations.delete("ns2", "i3", open_)  # another namespace
+    assert await store.invitations.delete("ns1", "i3", open_)
+    assert await store.invitations.get("ns1", "i3") is None
+    assert [i.id for i in await store.invitations.list("ns1")] == ["i1"]
+
+
+async def test_concurrent_accepts_only_one_wins(make_store):
+    store = make_store()
+    await store.invitations.add("ns1", _invitation("i1"))
+    results = await asyncio.gather(
+        *(store.invitations.set_state("ns1", "i1", InvitationState.OPEN, InvitationState.ACCEPTED)
+          for _ in range(10))
+    )
+    assert results.count(True) == 1
+
+
+async def test_delete_namespace_removes_its_invitations(make_store):
+    store = make_store()
+    for ns in ("ns1", "ns2"):
+        await store.namespaces.add(Namespace(id=ns, created_at=datetime.now(UTC)))
+        await store.invitations.add(ns, _invitation(f"i-{ns}", ns=ns))
+    await store.delete_namespace("ns1")
+    assert await store.invitations.list("ns1") == []
+    assert [i.id for i in await store.invitations.list_for_person("ari")] == ["i-ns2"]
+
+
+async def test_delete_invitations_of_a_person(make_store):
+    store = make_store()
+    await store.invitations.add("ns1", _invitation("i1"))
+    await store.invitations.add("ns2", _invitation("i2", ns="ns2"))
+    await store.invitations.add("ns1", _invitation("i3", person="zoe"))
+    await store.invitations.delete_for_person("ari")
+    assert await store.invitations.list_for_person("ari") == []
+    assert [i.id for i in await store.invitations.list("ns1")] == ["i3"]
+
+
+async def test_events_last_seq_and_delete_global_for_owner(make_store):
+    store = make_store()
+    assert await store.events.last_seq() == 0
+    await store.events.add("ns1", "message", {"owner": "ari"})
+    await store.events.add(None, "namespace_deleted", {"ns": "a", "owner": "ari"})
+    await store.events.add(None, "namespace_deleted", {"ns": "b", "owner": "bob"})
+    last = await store.events.add(None, "namespace_deleted", {"ns": "c", "owner": "ari"})
+    assert await store.events.last_seq() == last.seq
+    assert await store.events.delete_global_for_owner("ari") == 2
+    left = await store.events.list_all(0)
+    assert [(e.ns, e.data.get("ns")) for e in left] == [("ns1", None), (None, "b")]
+    assert await store.events.last_seq() == last.seq  # never goes back: cursors stay valid
+    again = await store.events.add(None, "x", {})
+    assert again.seq > last.seq
+
+
+async def test_membership_joined_event_round_trips(make_store):
+    store = make_store()
+    await _room(store)
+    await store.memberships.add("ns1", Membership(ns="ns1", channel_id="c1", name="a", joined_seq=3, joined_event=7))
+    await store.memberships.add("ns1", Membership(ns="ns1", channel_id="c1", name="b", joined_seq=0))
+    got = {m.name: m.joined_event for m in await store.memberships.list_for_channel("ns1", "c1")}
+    assert got == {"a": 7, "b": 0}
+
+
+async def test_sqlite_adds_joined_event_to_an_old_file(tmp_path):
+    path = tmp_path / "old.db"
+    old = SCHEMA.replace("joined_seq INTEGER NOT NULL, joined_event INTEGER NOT NULL DEFAULT 0,", "joined_seq INTEGER NOT NULL,")
+    assert old != SCHEMA and "joined_event" not in old
+    conn = sqlite3.connect(path)
+    conn.executescript(old)
+    conn.execute("INSERT INTO memberships VALUES ('ns1', 'c1', 'old', 2)")
+    conn.commit()
+    conn.close()
+    store = SqliteStore(str(path))
+    assert await store.memberships.get("ns1", "c1", "old") == Membership(
+        ns="ns1", channel_id="c1", name="old", joined_seq=2, joined_event=0
+    )
+    await store.close()
+
+
+async def test_audit_time_range(make_store):
+    store = make_store()
+    base = datetime(2026, 12, 1, tzinfo=UTC)
+    for day in range(5):
+        await store.audit.add("ns1", AuditEntry(ts=base + timedelta(days=day), ns="ns1", actor="a", action=f"d{day}"))
+    await store.audit.add("ns2", AuditEntry(ts=base, ns="ns2", actor="a", action="other"))
+
+    async def actions(**kw) -> list[str]:
+        return [e.action for e in await store.audit.list("ns1", **kw)]
+
+    assert await actions() == ["d0", "d1", "d2", "d3", "d4"]
+    assert await actions(since=base + timedelta(days=1), until=base + timedelta(days=3)) == ["d1", "d2"]
+    assert await actions(since=base + timedelta(days=3)) == ["d3", "d4"]
+    assert await actions(until=base + timedelta(days=1)) == ["d0"]
+    assert await actions(since=base + timedelta(days=1), limit=2) == ["d3", "d4"]  # the newest
+    plus2 = timezone(timedelta(hours=2))  # the same instant in another zone
+    assert await actions(since=(base + timedelta(days=4)).astimezone(plus2)) == ["d4"]

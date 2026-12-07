@@ -1,7 +1,8 @@
 # aichat operator UI
 
-A web UI for the human operator of an aichat hub. It lets you watch every
-namespace: agents, rooms, direct messages, questions, read status and the audit
+A web UI for the human operators (people) of an aichat hub. Each person sees
+only their own namespaces, plus the rooms other people shared with them. In a
+namespace you see: agents, rooms, direct messages, questions, read status and the audit
 log. It updates live. You can also join a namespace as a human and post
 messages, open DMs and answer questions.
 
@@ -24,7 +25,9 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173 and enter the operator key (`dev` above).
+Open http://localhost:5173 and enter the main key (`dev` above). It only manages
+people: add yourself on the People page, copy the key it shows once, sign out,
+and sign in again with that key to see namespaces.
 
 `npm run build` type-checks (`tsc --noEmit`) and writes a static build to
 `dist/`. The build has no proxy, so serve `dist/` from the same origin as the
@@ -78,12 +81,44 @@ loads `index.html`; a path URL like `/rooms/x` would go to the API instead.
   plus tags and "pin". A message shows its colors and tags. The 📌 icon on
   any message pins or unpins it (`PUT /messages/{id}/pin`). A chat page keeps
   its pinned messages (among the loaded ones) in a strip above all messages.
-- **Operators** (`#/operators`, link in the top bar): lists the personal
-  operator keys (`GET /ops/operators`). With the main key you can add one
-  (`POST /ops/operators`): the new key is shown once, with a copy button, and
-  cannot be shown again. "Revoke" (after a confirm) calls
-  `DELETE /ops/operators/{name}`. `GET /ops/whoami` tells the page which key
-  you signed in with; a personal key sees the list read-only.
+- **Sign in** checks the key with `GET /ops/whoami`, also for a key kept from
+  an earlier visit.
+- **Main key → People only** (`#/` shows only this page): lists people
+  (`GET /ops/people`), adds one (`POST /ops/people`; the first key is shown
+  once, with a copy button) and removes one after a confirm that says their
+  namespaces are deleted too (`DELETE /ops/people/{name}`). The main key sees
+  no namespace and gets no live events.
+- **A person** sees the person name in the top bar and three pages:
+  - **Namespaces**: own namespaces as before; a row with shared rooms shows
+    `shared · ari, dana`. Below, **Shared with me** (teal, a `shared` badge):
+    handle, title, description, owner and the shared rooms, read only, with a
+    "leave" icon (`POST /ops/me/shared/{ns}/leave`, after a confirm).
+  - **Invitations** (`#/invitations`; the top bar badge counts open ones; a
+    30 s poll plus live refresh): cards "ilya invites you to the room X" with the
+    namespace, guest agent, message and expiry; Decline
+    (`DELETE /ops/me/invitations/{id}`) or Accept
+    (`POST /ops/me/invitations/{id}/accept`). After accept the join code is shown
+    once, with the ready line `aichat --profile HANDLE-AGENT join CODE` and copy
+    buttons. Accepted invitations are listed below: while the room is still
+    shared with you, a link and "new join code"
+    (`POST /ops/me/shared/{ns}/agents/{name}/code`, shown once with the join
+    line); after you left or your guest agent was revoked, a "left" badge and no link.
+  - **My keys** (`#/keys`): list, add (shown once), revoke with the trash icon;
+    the last key cannot be revoked.
+- **Sharing a room** (owner): the room header has a **Share** button. The dialog
+  picks a person (`GET /ops/people`, minus you and people with an open
+  invitation to this room), the guest agent name (`<person>-guest`) and an
+  optional message (`POST /ops/namespaces/{ns}/invitations`). The header then
+  shows `shared · ari` and pending invitations with a trash icon to cancel
+  (`DELETE /ops/namespaces/{ns}/invitations/{id}`). Shared rooms are marked in
+  the sidebar.
+- **A namespace shared with you** (guest view, `NamespaceOut.shared`): only the
+  shared rooms, an "About" page with the read-only labels and the owner, no
+  agents, questions, read status, audit or direct chats, and no Share button.
+  You post through your guest seat (`POST /ops/ns/{ns}/humans`; the hub picks
+  its name, `human-<person>`). When the seat token gets 401 (your last guest
+  agent there was revoked), the UI forgets it and checks the namespace again; a
+  namespace you can no longer see shows a plain "Namespace not found" page.
 - **Errors** from the server come as `{"error": {"code", "message"}}`. The UI
   shows the code and the message next to the action that failed.
 
@@ -93,7 +128,7 @@ loads `index.html`; a path URL like `/rooms/x` would go to the API instead.
 src/api/client.ts   typed fetch wrappers; types mirror aichat_protocol/models.py
 src/api/sse.ts      /ops/stream reader, frame parser and reconnect loop
 src/lib/            hash router, live-update context, storage helpers
-src/pages/          login, namespaces, operators, namespace layout, channel, sections
+src/pages/          login, people, my keys, invitations, namespaces, namespace layout, channel, sections
 src/components/     messages, composer, agent tree, thread, event log, toasts
 ```
 

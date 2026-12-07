@@ -14,6 +14,20 @@ REPO="$(CDPATH= cd -- "$HERE/../.." && pwd)"
 PY_VERSION=3.12
 PY_PLATFORM=x86_64-manylinux_2_39
 
+# client_install: how a new client host reaches the hub. The UI puts it in the
+# invitation text ("include install instructions"). No secrets: the IAP client id
+# and the service account name are not secret.
+client_install() {
+  python3 - "https://$DOMAIN" "${IAP_CLIENT_ID:-}" "$NAME-client@$PROJECT.iam.gserviceaccount.com" <<'PY'
+import json, sys
+url, audience, account = sys.argv[1:]
+data = {"url": url}
+if audience:
+    data |= {"iap_audience": audience, "iap_service_account": account}
+print(json.dumps(data))
+PY
+}
+
 build() {
   local out="$1"
   say "building wheels"
@@ -28,6 +42,7 @@ build() {
   [ -d "$REPO/ui/node_modules" ] || (cd "$REPO/ui" && npm install --silent)
   (cd "$REPO/ui" && npm run build --silent)
   cp -r "$REPO/ui/dist" "$out/bundle/ui"
+  client_install > "$out/bundle/ui/client-install.json"
   git -C "$REPO" describe --always --dirty > "$out/bundle/VERSION"
   tar -czf "$out/aichat-bundle.tgz" -C "$out/bundle" .
 }

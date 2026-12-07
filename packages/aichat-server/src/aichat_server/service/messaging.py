@@ -1,5 +1,6 @@
 """Posting, questions, answers and waiting for answers."""
 
+import logging
 from dataclasses import replace
 from datetime import timedelta
 
@@ -22,14 +23,16 @@ from ..domain import (
     forbidden,
     invalid,
 )
-from ..notify import question_topic, reader_topic
+from ..notify import person_topic, question_topic, reader_topic
 from ..security import Principal, find_secrets, hash_secret
 from .access import Access, label
 from .blobs import BlobService
 from .context import Ctx, now
-from .present import Presenter, metadata_in, ref_in
+from .present import Presenter, metadata_in, ref_in, shown_machine
 from .reading import ReadingService
 from .waits import wait_until
+
+log = logging.getLogger("aichat")
 
 
 class MessagingService:
@@ -129,7 +132,7 @@ class MessagingService:
             max_agents_answers=cap,
             expires_at=expires if kind is MsgKind.QUESTION else None,
             refs=refs,
-            sender_machine=sender.machine,
+            sender_machine=shown_machine(sender),
             metadata=metadata_in(req.metadata),
         )
 
@@ -150,7 +153,7 @@ class MessagingService:
             return await self.blobs.resolve(sender.ns, ref)
         ref = replace(ref, id=None, name=None)
         if ref.is_file:
-            return replace(ref, machine=sender.machine)
+            return replace(ref, machine=shown_machine(sender))
         return ref
 
     async def _check_reachable(self, sender: Identity, readers: set[str]) -> None:
@@ -161,7 +164,8 @@ class MessagingService:
         for name in sorted(readers):
             ident = await self.store.identities.get(sender.ns, name)
             if ident is not None and ident.machine not in {None, sender.machine}:
-                far.append(f"{name} is on {ident.machine}")
+                shown = None if sender.guest else shown_machine(ident)
+                far.append(f"{name} is on {shown or 'another machine'}")
         if far:
             raise file_ref_unreachable(sender.machine, far)
 
@@ -195,12 +199,27 @@ class MessagingService:
 
     async def _burn_leaked(self, p: Principal, leaked: set[str]) -> None:
         for secret in leaked:
-            cred = await self.store.credentials.resolve(hash_secret(secret))
-            if cred is None or cred.revoked:
-                continue
-            await self.store.credentials.replace(cred.ns, replace(cred, revoked=True))
-            await self.ctx.audit(cred.ns, p.name, "credential.leak_revoked", cred.name)
-            await self.ctx.emit(cred.ns, "alert", {"alert": "credential_leaked", "name": cred.name})
+            await self._burn_credential(p, hash_secret(secret))
+            await self._burn_operator_key(p, hash_secret(secret))
+
+    async def _burn_credential(self, p: Principal, secret_hash: str) -> None:
+        cred = await self.store.credentials.resolve(secret_hash)
+        if cred is None or cred.revoked:
+            return
+        await self.store.credentials.replace(cred.ns, replace(cred, revoked=True))
+        await self.ctx.audit(cred.ns, p.name, "credential.leak_revoked", cred.name)
+        await self.ctx.emit(cred.ns, "alert", {"alert": "credential_leaked", "name": cred.name})
+
+    async def _burn_operator_key(self, p: Principal, key_hash: str) -> None:
+        """A person's operator key in a message: delete the key (even the last one; a
+        leaked key must not work) and audit it in the namespace where it leaked."""
+        key = await self.store.operator_keys.find(key_hash)
+        if key is None:
+            return
+        await self.store.operator_keys.delete(key.person, key.name)
+        await self.ctx.notifier.publish(person_topic(key.person))
+        await self.ctx.audit(p.ns, p.name, "operator_key.leak_revoked", f"{key.person}:{key.name}")
+        log.warning("operator key %s:%s leaked in a message and was deleted", key.person, key.name)
 
     async def _check_quota(self, ns: str, size: int) -> None:
         count, used = await self.store.messages.usage(ns)
@@ -228,7 +247,8 @@ class MessagingService:
             ident = await self.store.identities.get(p.ns, name)
             if ident is None:
                 continue
-            woken = name in wake_targets and ident.state is State.PARKED
+            # A guest runs under its own person: the owner's supervisors never wake it.
+            woken = name in wake_targets and ident.state is State.PARKED and not ident.guest
             if woken:
                 await self._emit_wake(ident, message)
             recipients.append(
@@ -237,7 +257,7 @@ class MessagingService:
                     state=ident.state.value,
                     wake="queued" if woken else "none",
                     will_read=not ident.closed,
-                    machine=ident.machine,
+                    machine=shown_machine(ident),
                 )
             )
         await self.ctx.emit(p.ns, "message", self._event_data(channel, message))
@@ -313,7 +333,7 @@ class MessagingService:
             thread_id=question.thread_id,
             to=frozenset({question.sender}),
             refs=refs,
-            sender_machine=sender.machine,
+            sender_machine=shown_machine(sender),
         )
         message = await self.store.messages.add_answer(p.ns, new)
         await self._after_answer(p, question)
@@ -340,7 +360,7 @@ class MessagingService:
         readers = await self._live_members(p.ns, channel) - {p.name}
         refs = await self._refs(sender, req.refs, readers - await self._closed(p.ns, readers))
         updated = replace(
-            mine, text=req.text, refs=refs, amended_at=now(), sender_machine=sender.machine
+            mine, text=req.text, refs=refs, amended_at=now(), sender_machine=shown_machine(sender)
         )
         await self.store.messages.replace(p.ns, updated)
         await self.ctx.notifier.publish(question_topic(p.ns, question.id))

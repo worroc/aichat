@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 
 from aichat_server.domain import Identity, Kind, Namespace, Role, State
 
-from conftest import code_of
+from conftest import PERSON, code_of
 
 
 async def _room(actor, name="common") -> dict:
@@ -92,7 +92,7 @@ async def _old_namespace(app) -> str:
     """A namespace as an older hub made it: agents, but no common room."""
     store = app.state.services.ctx.store
     stamp = datetime.now(UTC)
-    await store.namespaces.add(Namespace(id="old-ns", created_at=stamp, title="old"))
+    await store.namespaces.add(Namespace(id="old-ns", created_at=stamp, title="old", owner=PERSON))
     for name, role, state in (
         ("main", Role.ADMIN, State.ACTIVE),
         ("alice", Role.AGENT, State.PARKED),
@@ -175,6 +175,7 @@ async def test_room_show_lists_member_details(hub):
     members = {m["name"]: m for m in (await _room(main))["members"]}
     assert members["alice"] == {
         "name": "alice", "role": "agent", "kind": "process", "state": "active", "tags": ["designer"],
+        "guest_of": None,
     }
 
 

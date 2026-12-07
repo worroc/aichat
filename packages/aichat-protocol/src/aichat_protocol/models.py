@@ -85,12 +85,14 @@ class IdentityOut(BaseModel):
     last_seen: datetime | None
     depends_on: list[str] = Field(default_factory=list)
     machine: str | None = None  # the host the agent last called from (None: unknown, old client)
+    guest_of: str | None = None  # a guest: the person (operator account) it belongs to
 
 
 class RoomOut(BaseModel):
     name: str
     members: list[str]
     history: History
+    shared_with: list[str] = Field(default_factory=list)  # persons with a guest in the room
 
 
 class MeResponse(BaseModel):
@@ -104,6 +106,7 @@ class MeResponse(BaseModel):
     tags: list[str]
     provider: str
     machine: str | None = None
+    guest_of: str | None = None  # set for a guest: the person it belongs to
     contacts: list[IdentityOut]
     rooms: list[RoomOut]
     children: list[str]
@@ -279,6 +282,7 @@ class MessageOut(BaseModel):
     amended_at: datetime | None
     sender_machine: str | None = None
     metadata: MessageMetadata | None = None
+    shared: bool = False  # posted in a shared room: guests of other persons read it
 
 
 class Recipient(BaseModel):
@@ -334,6 +338,7 @@ class RoomMemberOut(BaseModel):
     kind: Kind
     state: State
     tags: list[str]
+    guest_of: str | None = None
 
 
 class RoomInfoOut(BaseModel):
@@ -344,6 +349,7 @@ class RoomInfoOut(BaseModel):
     created_at: datetime
     last_message_at: datetime | None
     members: list[RoomMemberOut]
+    shared_with: list[str] = Field(default_factory=list)  # persons with a guest in the room
 
 
 class RoomsResponse(BaseModel):
@@ -389,6 +395,13 @@ class NamespaceOut(BaseModel):
     active_agents: int = 0  # of those, the ones in state "active"
     rooms: int
     messages: int
+    owner: str = ""  # the person who owns it
+    # Owner view: persons that have a guest in one of its rooms.
+    shared_with: list[str] = Field(default_factory=list)
+    # Guest view (a namespace another person shared with the caller): shared is true,
+    # shared_rooms names the caller's shared rooms; tags are [] and the counts 0.
+    shared: bool = False
+    shared_rooms: list[str] = Field(default_factory=list)
 
 
 class OpsIdentityOut(IdentityOut):
@@ -425,6 +438,8 @@ class ChannelOut(BaseModel):
     history: History
     messages: int
     last_seq: int
+    shared_with: list[str] = Field(default_factory=list)  # rooms: persons with a guest in it
+    owner: str = ""  # set only in a guest's view: the person who owns the namespace
 
 
 class PointerOut(BaseModel):
@@ -442,24 +457,107 @@ class AuditOut(BaseModel):
     detail: str
 
 
-# --- operator keys --------------------------------------------------------
+# --- people and operator keys -------------------------------------------
+
+PERSON_NAME_PATTERN = r"^[a-z0-9][a-z0-9_.-]{0,31}$"
+KEY_NAME_PATTERN = PERSON_NAME_PATTERN
+INVITATION_MESSAGE_MAX = 500
 
 
-class OperatorOut(BaseModel):
-    """A person with a personal operator key. The key itself is never listed."""
+class PersonOut(BaseModel):
+    """An operator account. Keys are never listed here."""
 
     name: str
+    namespaces: int | None = None  # main key only: how many namespaces it owns (remove deletes them)
 
 
-class CreateOperatorRequest(BaseModel):
+class CreatePersonRequest(BaseModel):
     name: str
+    key_name: str = "default"
 
 
-class CreateOperatorResponse(BaseModel):
+class ResetPersonKeysRequest(BaseModel):
+    key_name: str = "default"  # the name of the one new key
+
+
+class CreatePersonResponse(BaseModel):
     name: str
+    key_name: str
     key: str  # shown only in this response; the hub keeps only its hash
+
+
+class KeyOut(BaseModel):
+    name: str
+    created_at: datetime
+
+
+class CreateKeyRequest(BaseModel):
+    name: str
+
+
+class CreateKeyResponse(BaseModel):
+    name: str
+    key: str  # shown only in this response
 
 
 class OperatorWhoAmI(BaseModel):
     operator: str  # "main" for the main key, else the person's name
-    main: bool  # only the main key may add or remove operator keys
+    main: bool  # the main key manages people only; it sees no namespace
+    person: str | None = None  # the person, None for the main key
+    key: str | None = None  # the name of the key used, None for the main key
+
+
+# --- invitations -----------------------------------------------------------
+
+InvitationState = Literal["open", "accepted", "declined", "cancelled", "expired"]
+
+
+class CreateInvitationRequest(BaseModel):
+    person: str
+    room: str
+    agent_name: str | None = None  # default "<person>-guest"
+    message: str = Field(default="", max_length=INVITATION_MESSAGE_MAX)
+
+
+class InvitationOut(BaseModel):
+    """An invitation as the namespace owner (or the inviting admin agent) sees it."""
+
+    id: str
+    room: str
+    person: str
+    agent_name: str
+    message: str
+    inviter: str
+    created_at: datetime
+    expires_at: datetime
+    state: InvitationState
+
+
+class MyInvitationOut(BaseModel):
+    """An invitation as the invited person sees it: nothing else of the namespace."""
+
+    id: str
+    ns_id: str
+    handle: str
+    title: str
+    owner: str
+    room: str
+    agent_name: str
+    message: str
+    inviter: str
+    created_at: datetime
+    expires_at: datetime
+    state: InvitationState
+
+
+class AcceptInvitationResponse(BaseModel):
+    ns_id: str
+    handle: str
+    room: str
+    agent_name: str
+    join_code: str | None  # None: the guest agent existed already and was only added to the room
+
+
+class LeaveSharedResponse(BaseModel):
+    ns_id: str
+    revoked: list[str]

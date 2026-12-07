@@ -17,10 +17,9 @@ from aichat_protocol import models as wire
 from aichat_protocol.errors import ErrorCode
 
 from ..domain import Blob, DomainError, Message, Ref, invalid, not_found
-from ..security import Principal
-from .access import Access
+from ..security import Operator, Principal
+from .access import Access, OpsAccess
 from .context import Ctx, now
-from .namespaces import resolve as resolve_namespace
 from .present import blob_out
 
 NAME_MAX = 200
@@ -40,10 +39,11 @@ def upload_meta(name: str, data: bytes) -> wire.BlobOut:
 
 
 class BlobService:
-    def __init__(self, ctx: Ctx, access: Access) -> None:
+    def __init__(self, ctx: Ctx, access: Access, ops_access: OpsAccess) -> None:
         self.ctx = ctx
         self.store = ctx.store
         self.access = access
+        self.ops_access = ops_access
 
     def check_size(self, size: int) -> None:
         limit = self.ctx.settings.max_attach_bytes
@@ -84,11 +84,14 @@ class BlobService:
         message, _, _ = await self.access.message(p, message_id)
         return await self._attached(message, blob_id)
 
-    async def operator_download(self, ns_ref: str, message_id: str, blob_id: str) -> Blob:
-        """For the operator UI: any message of the namespace (id or handle), as the operator sees all."""
-        ns_id = (await resolve_namespace(self.store, ns_ref)).id
-        message = await self.store.messages.get(ns_id, message_id)
-        if message is None:
+    async def operator_download(
+        self, op: Operator, ns_ref: str, message_id: str, blob_id: str
+    ) -> Blob:
+        """For the operator UI: the owner, any message; a guest, messages of its shared rooms."""
+        view = await self.ops_access.view(op, ns_ref)
+        message = await self.store.messages.get(view.id, message_id)
+        channel = None if message is None else await self.store.channels.get(view.id, message.channel_id)
+        if message is None or channel is None or not view.sees_message(channel, message):
             raise not_found("message")
         return await self._attached(message, blob_id)
 

@@ -6,12 +6,13 @@ import { CreateNamespaceDialog } from "../components/CreateNamespaceDialog";
 import { namespaceLabel } from "../components/NamespaceLabels";
 import { TagEditor } from "../components/TagEditor";
 import { WordSearch } from "../components/WordSearch";
+import { clearHumanTokens } from "../lib/human";
 import { useLive } from "../lib/live";
 import { href } from "../lib/router";
 import { relativeTime } from "../lib/time";
 import { useAsync } from "../lib/useAsync";
 import { useNow } from "../lib/useNow";
-import { TrashButton } from "../components/TrashButton";
+import { LeaveIconButton, TrashButton } from "../components/TrashButton";
 
 /** Deletes the namespace after a confirm; the list refreshes from the live event. */
 function DeleteButton({ ns, onError }: { ns: NamespaceOut; onError: (exc: unknown) => void }) {
@@ -84,6 +85,7 @@ function NamespaceRow({
             <a className="ns-title-link" href={link} title={ns.title || `id ${ns.id}`}>
               {ns.title || <span className="muted">(no title)</span>}
             </a>
+            <SharedMark people={ns.shared_with} />
             {!open && ns.description && (
               <span className="ns-desc" title={ns.description}>
                 {ns.description}
@@ -120,16 +122,102 @@ function NamespaceRow({
   );
 }
 
+/** "shared · ari, dana" on a namespace or room that has guests of other people. */
+export function SharedMark({ people }: { people?: string[] }) {
+  if (!people || people.length === 0) return null;
+  return (
+    <span className="shared-mark" title="other people have guest agents here">
+      shared · {people.join(", ")}
+    </span>
+  );
+}
+
+/** Leaves a namespace shared with you: all your guest agents in it are revoked. */
+function LeaveButton({ ns, onDone, onError }: { ns: NamespaceOut; onDone: () => void; onError: (exc: unknown) => void }) {
+  const [busy, setBusy] = useState(false);
+  const leave = async () => {
+    const text = `Leave "${namespaceLabel(ns)}" of ${ns.owner}? All your guest agents in it are revoked. To come back you need a new invitation.`;
+    if (!window.confirm(text)) return;
+    setBusy(true);
+    try {
+      await opsApi.leave(ns.id);
+      clearHumanTokens(); // the guest seat is revoked
+      onDone();
+    } catch (exc) {
+      onError(exc);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <LeaveIconButton label="Leave this shared namespace" disabled={busy} onClick={leave} />;
+}
+
+function SharedRow({ ns, onLeft, onError }: { ns: NamespaceOut; onLeft: () => void; onError: (exc: unknown) => void }) {
+  const link = href({ page: "ns", ns: ns.id, section: "agents" });
+  return (
+    <tr className="ns-row shared-row">
+      <td className="ns-handle">
+        <code>{ns.handle || ns.id}</code>
+      </td>
+      <td className="ns-main">
+        <div className="ns-line">
+          <span className="badge badge-shared">shared</span>
+          <a className="ns-title-link" href={link} title={ns.title || `id ${ns.id}`}>
+            {ns.title || <span className="muted">(no title)</span>}
+          </a>
+          {ns.description && (
+            <span className="ns-desc" title={ns.description}>
+              {ns.description}
+            </span>
+          )}
+        </div>
+      </td>
+      <td>{ns.owner}</td>
+      <td>{(ns.shared_rooms ?? []).map((r) => "#" + r).join(", ")}</td>
+      <td className="row-actions">
+        <LeaveButton ns={ns} onDone={onLeft} onError={onError} />
+      </td>
+    </tr>
+  );
+}
+
+/** Namespaces of other people where you have a guest: read only, only the shared rooms. */
+function SharedWithMe({ list, onLeft, onError }: { list: NamespaceOut[]; onLeft: () => void; onError: (exc: unknown) => void }) {
+  if (list.length === 0) return null;
+  return (
+    <section className="shared-group">
+      <h3>Shared with me</h3>
+      <table className="table">
+        <thead>
+          <tr>
+            <th>handle</th>
+            <th>title</th>
+            <th>owner</th>
+            <th>rooms</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {list.map((ns) => (
+            <SharedRow key={ns.id} ns={ns} onLeft={onLeft} onError={onError} />
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
 export function NamespacesPage() {
   const { globalVersion } = useLive();
   const now = useNow();
-  const { data, error } = useAsync(() => opsApi.namespaces(), [], globalVersion);
+  const { data, error, reload } = useAsync(() => opsApi.namespaces(), [], globalVersion);
   const [creating, setCreating] = useState(false);
   const [filter, setFilter] = useState("");
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [rowError, setRowError] = useState<unknown>(null);
   // Newest first; ISO times sort as text.
-  const all = [...(data ?? [])].sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const all = [...(data ?? [])].filter((ns) => !ns.shared).sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const sharedWithMe = (data ?? []).filter((ns) => ns.shared);
   const known = [...new Set(all.flatMap((ns) => ns.tags))].sort();
   const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
   const shown = all.filter((ns) => words.every((w) => searchText(ns).includes(w)));
@@ -191,6 +279,7 @@ export function NamespacesPage() {
           )}
         </tbody>
       </table>
+      <SharedWithMe list={sharedWithMe} onLeft={reload} onError={setRowError} />
     </div>
   );
 }

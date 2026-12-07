@@ -1,19 +1,24 @@
 import { useEffect } from "react";
-import { opsApi, type ChannelOut, type OpsIdentityOut } from "../api/client";
+import {
+  ApiError,
+  opsApi,
+  setHumanUnauthorizedHandler,
+  type ChannelOut,
+  type NamespaceOut,
+  type OpsIdentityOut,
+} from "../api/client";
 import { EventLog } from "../components/EventLog";
 import { ErrorBox } from "../components/ErrorBox";
 import { HumanPanel } from "../components/HumanPanel";
 import { NamespaceHeader } from "../components/NamespaceLabels";
 import { ThreadView } from "../components/ThreadView";
-import { useHuman } from "../lib/human";
+import { forgetHuman, useHuman } from "../lib/human";
 import { useLive } from "../lib/live";
-import { href, type Route, type Section } from "../lib/router";
+import { href, type NsRoute, type Section } from "../lib/router";
 import { useAsync } from "../lib/useAsync";
 import { AgentPage } from "./AgentPage";
 import { ChannelPage } from "./ChannelPage";
 import { AgentsSection, AuditSection, PointersSection, QuestionsSection } from "./SectionPages";
-
-type NsRoute = Exclude<Route, { page: "namespaces" } | { page: "operators" }>;
 
 const SECTIONS: [Section, string][] = [
   ["agents", "Agents"],
@@ -55,6 +60,11 @@ function ChannelLinks(props: {
           <li key={c.id} className={c.id === active ? "active" : undefined}>
             <a href={href({ page: "channel", ns, channelId: c.id })}>
               <span className="clip">{c.kind === "room" ? "#" + c.name : c.name.replace("|", " ↔ ")}</span>
+              {c.shared_with && c.shared_with.length > 0 && (
+                <span className="shared-dot" title={`shared with ${c.shared_with.join(", ")}`}>
+                  shared
+                </span>
+              )}
               <span className="count">{c.last_seq}</span>
             </a>
           </li>
@@ -70,8 +80,10 @@ function Sidebar(props: {
   channels: ChannelOut[];
   agents: OpsIdentityOut[];
   humanPanel: React.ReactNode;
+  guest: boolean;
 }) {
   const { route, channels } = props;
+  if (props.guest) return <GuestSidebar {...props} />;
   const active = route.page === "channel" ? route.channelId : undefined;
   const activeHuman = route.page === "agent" ? route.name : undefined;
   const humans = props.agents.filter((a) => a.role === "human" && a.state !== "revoked");
@@ -104,6 +116,81 @@ function Sidebar(props: {
   );
 }
 
+/** A guest sees only the rooms shared with it: no sections, no direct chats. */
+function GuestSidebar(props: { route: NsRoute; channels: ChannelOut[]; humanPanel: React.ReactNode }) {
+  const { route } = props;
+  return (
+    <nav className="sidebar guest">
+      <a className="muted small" href={href({ page: "namespaces" })}>
+        &larr; namespaces
+      </a>
+      <span className="badge badge-shared">shared with you</span>
+      <ul className="nav">
+        <li className={route.page === "ns" ? "active" : undefined}>
+          <a href={href({ page: "ns", ns: route.ns, section: "agents" })}>About</a>
+        </li>
+      </ul>
+      <ChannelLinks
+        ns={route.ns}
+        title="Shared rooms"
+        channels={props.channels.filter((c) => c.kind === "room")}
+        active={route.page === "channel" ? route.channelId : undefined}
+      />
+      {props.humanPanel}
+    </nav>
+  );
+}
+
+/** The guest's home in a namespace shared with it: read-only labels and its rooms. */
+function GuestHome({ info, channels }: { info: NamespaceOut; channels: ChannelOut[] }) {
+  return (
+    <div className="page">
+      <header className="card ns-header shared-header">
+        <div className="row wrap">
+          <span className="badge badge-shared">shared</span>
+          <h2 className="ns-title">
+            <code>{info.handle || "-"}</code> {info.title || <span className="muted">(no title)</span>}
+          </h2>
+        </div>
+        {info.description && <div className="muted">{info.description}</div>}
+        <div className="small">owner: {info.owner}</div>
+      </header>
+      <p className="muted">
+        {info.owner} shared these rooms with you. You see nothing else of this namespace. Other people's agents read
+        these rooms: post nothing private.
+      </p>
+      <ul className="plain-list">
+        {channels
+          .filter((c) => c.kind === "room")
+          .map((c) => (
+            <li key={c.id}>
+              <a href={href({ page: "channel", ns: info.id, channelId: c.id })}>#{c.name}</a>{" "}
+              <span className="muted small">{c.members.join(", ")}</span>
+            </li>
+          ))}
+      </ul>
+    </div>
+  );
+}
+
+/** The namespace was deleted, or it is no longer shared with you (you left, or your guest agents were revoked). */
+function Gone({ ns }: { ns: string }) {
+  return (
+    <div className="ns-layout no-sidebar">
+      <main className="content">
+        <div className="page">
+          <h2>Namespace not found</h2>
+          <p className="muted">
+            <code>{ns}</code> does not exist, or you cannot see it any more: it was deleted, or it is no longer shared
+            with you.
+          </p>
+          <a href={href({ page: "namespaces" })}>&larr; namespaces</a>
+        </div>
+      </main>
+    </div>
+  );
+}
+
 interface LayoutProps {
   route: NsRoute;
   humanName: string;
@@ -113,7 +200,20 @@ interface LayoutProps {
 export function NamespaceLayout({ route, humanName, onChangeName }: LayoutProps) {
   const ns = route.ns;
   const version = useLive().versionOf(ns);
-  const { human, error: humanError } = useHuman(ns, humanName);
+  const info = useAsync(() => opsApi.namespace(ns), [ns], version);
+  // null while unknown: a guest gets its guest seat, not a human named humanName.
+  const guest = info.data ? info.data.shared === true : info.error ? false : null;
+  const { human, error: humanError } = useHuman(ns, humanName, guest);
+  // A revoked guest seat answers 401: forget its token and ask again whether the namespace is still visible.
+  const { reload: reloadInfo } = info;
+  useEffect(() => {
+    setHumanUnauthorizedHandler((token) => {
+      if (token !== human?.token) return;
+      forgetHuman(ns);
+      reloadInfo();
+    });
+    return () => setHumanUnauthorizedHandler(() => {});
+  }, [ns, human, reloadInfo]);
   const agents = useAsync(() => opsApi.agents(ns), [ns], version);
   const channels = useAsync(() => opsApi.channels(ns), [ns], version);
   const channelList = channels.data ?? [];
@@ -122,14 +222,14 @@ export function NamespaceLayout({ route, humanName, onChangeName }: LayoutProps)
   // replace() keeps the link out of the back history.
   const chatTo = route.page === "chat" ? route.name.trim().toLowerCase() : null;  // the hub lowercases names
   useEffect(() => {
-    if (chatTo && human) {
+    if (chatTo && human && guest === false) {
       const channelId = "dm:" + [human.name, chatTo].sort().join("|");
       window.location.replace(href({ page: "channel", ns, channelId }));
     }
-  }, [chatTo, human, ns]);
+  }, [chatTo, human, ns, guest]);
 
   const content = () => {
-    if (route.page === "chat") {
+    if (route.page === "chat" && guest !== true) {
       return <p className="muted">opening the chat with {route.name}…</p>;
     }
     if (route.page === "channel") {
@@ -142,8 +242,14 @@ export function NamespaceLayout({ route, humanName, onChangeName }: LayoutProps)
           agents={agents.data ?? []}
           human={human}
           version={version}
+          owner={guest === false}
         />
       );
+    }
+    if (guest === null) return <p className="muted">loading…</p>;
+    if (guest) {
+      if (route.page === "thread") return <ThreadView ns={ns} threadId={route.threadId} version={version} human={human} />;
+      return info.data ? <GuestHome info={info.data} channels={channelList} /> : null;
     }
     if (route.page === "agent") {
       return (
@@ -161,6 +267,7 @@ export function NamespaceLayout({ route, humanName, onChangeName }: LayoutProps)
     if (route.page === "thread") {
       return <ThreadView ns={ns} threadId={route.threadId} version={version} human={human} />;
     }
+    if (route.page === "chat") return null;
     switch (route.section) {
       case "agents":
         return <AgentsSection ns={ns} agents={agents.data} error={agents.error} />;
@@ -173,16 +280,29 @@ export function NamespaceLayout({ route, humanName, onChangeName }: LayoutProps)
     }
   };
 
+  if (info.error instanceof ApiError && info.error.code === "not_found") {
+    forgetHuman(ns);
+    return <Gone ns={ns} />;
+  }
+
   return (
     <div className="ns-layout">
       <Sidebar
         route={route}
         channels={channelList}
         agents={agents.data ?? []}
-        humanPanel={<HumanPanel name={humanName} human={human} error={humanError} onChangeName={onChangeName} />}
+        humanPanel={
+          <HumanPanel
+            name={guest ? (human?.name ?? "your guest seat") : humanName}
+            human={human}
+            error={humanError}
+            onChangeName={guest ? undefined : onChangeName}
+          />
+        }
+        guest={guest === true}
       />
       <main className="content">
-        {route.page === "ns" && <NamespaceHeader ns={ns} version={version} />}
+        {route.page === "ns" && guest === false && <NamespaceHeader ns={ns} version={version} />}
         <ErrorBox error={channels.error} />
         {content()}
       </main>

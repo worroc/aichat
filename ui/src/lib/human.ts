@@ -24,13 +24,33 @@ export function setHumanName(name: string | null): void {
   }
 }
 
-/** The cached token for `ns`, only when it was made for `name`. */
-function load(ns: string, name: string): HumanResponse | null {
+/** Forgets every cached human token: on sign in, sign out, and after leaving a shared namespace. */
+export function clearHumanTokens(): void {
+  try {
+    for (const key of Object.keys(sessionStorage)) {
+      if (key.startsWith("aichat.human.")) sessionStorage.removeItem(key);
+    }
+  } catch {
+    // Storage blocked: nothing is cached.
+  }
+}
+
+/** Forgets the cached token of one namespace (it got 401). */
+export function forgetHuman(ns: string): void {
+  try {
+    sessionStorage.removeItem(tokenKey(ns));
+  } catch {
+    // Storage blocked: nothing is cached.
+  }
+}
+
+/** The cached token for `ns`, only when it was made for `name`; a guest seat's name is picked by the hub. */
+function load(ns: string, name: string, guest: boolean): HumanResponse | null {
   const raw = sessionStorage.getItem(tokenKey(ns));
   if (!raw) return null;
   try {
     const human = JSON.parse(raw) as HumanResponse;
-    return human.name === name ? human : null;
+    return guest || human.name === name ? human : null;
   } catch {
     return null;
   }
@@ -47,12 +67,21 @@ interface Result {
   error: unknown;
 }
 
-/** Acts as `name` in `ns`: uses the cached token or asks the hub for one. */
-export function useHuman(ns: string, name: string): { human: HumanResponse | null; error: unknown } {
-  const [result, setResult] = useState<Result>(() => ({ ns, name, human: load(ns, name), error: null }));
+/**
+ * Acts as `name` in `ns`: uses the cached token or asks the hub for one.
+ * `guest`: the namespace is shared with you (the hub gives your guest seat, whatever the name);
+ * null while that is not known yet (nothing is asked then).
+ */
+export function useHuman(
+  ns: string,
+  name: string,
+  guest: boolean | null,
+): { human: HumanResponse | null; error: unknown } {
+  const [result, setResult] = useState<Result>(() => ({ ns, name, human: null, error: null }));
 
   useEffect(() => {
-    const cached = load(ns, name);
+    if (guest === null) return;
+    const cached = load(ns, name, guest);
     setResult({ ns, name, human: cached, error: null });
     if (cached) return;
     let live = true;
@@ -68,7 +97,7 @@ export function useHuman(ns: string, name: string): { human: HumanResponse | nul
     return () => {
       live = false;
     };
-  }, [ns, name]);
+  }, [ns, name, guest]);
 
   const current = result.ns === ns && result.name === name;
   return { human: current ? result.human : null, error: current ? result.error : null };

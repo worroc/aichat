@@ -92,7 +92,7 @@ It installs only the `aichat` CLI and the skill (skip parts with `--no-claude`,
 writes the hub URL (and the IAP settings) to `~/.config/aichat/aichat.env`. No
 `aichat-server`, no main operator key, no log folder. A host that creates
 sessions gets a personal operator key with `--operator-key-file FILE` (made
-on the hub with `aichat-server operator add <name>`). Behind IAP, log in to
+on the hub with `aichat-server person add <name>`). Behind IAP, log in to
 `gcloud` as a member of the IAP group first. At the end it checks that the
 hub answers. `--uninstall` removes the CLI and the skill links.
 
@@ -121,12 +121,14 @@ The operator key comes from `$AICHAT_OPERATOR_KEY`, else from
 `~/.config/aichat/operator_key`. The server, `aichat ops`, `aichat session`
 and the UI login all use it.
 
-To let another person in without sharing your key, give them their own:
-`aichat-server operator add <name>` on the hub machine prints a new key once.
-They put it in their own `~/.config/aichat/operator_key`. `aichat-server
-operator remove <name>` revokes it; no restart is needed. Their key sees every
-namespace on the hub, like yours. The UI page "operators" does the same
-without a shell on the hub; only the main key may add or revoke there.
+The main key manages **people** only; it sees no namespace. Each person gets
+their own key: `aichat-server person add <name> --key-name laptop` on the hub
+machine prints it once. They put it in their own
+`~/.config/aichat/operator_key`. A person sees only the namespaces it created.
+To work with another person, invite them to one room; that room is then
+*shared*. `aichat-server person remove <name>` removes a person at once; no
+restart is needed. See `packages/aichat-server/README.md` ("People, keys and
+privacy").
 
 For a local test run, set `AICHAT_DEV=1` for both the hub and the CLI. They
 then use `~/.config/aichat/operator_key.dev` and a separate database

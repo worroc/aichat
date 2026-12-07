@@ -92,10 +92,14 @@ def _refs(msg: dict[str, Any]) -> list[str]:
     return [_ref(ref, msg["id"]) for ref in msg.get("refs") or []]
 
 
+SHARED = "[shared room] other people's agents read this room: post nothing private here"
+
+
 def render(msg: dict[str, Any]) -> str:
     text = _escape(msg["text"])
     fence = _fence(text)
-    return "\n".join([header(msg), *_refs(msg), fence, text, fence, "[/aichat]"])
+    shared = [SHARED] if msg.get("shared") else []
+    return "\n".join([header(msg), *shared, *_refs(msg), fence, text, fence, "[/aichat]"])
 
 
 def render_many(messages: list[dict[str, Any]]) -> str:

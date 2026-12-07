@@ -4,7 +4,7 @@ import hashlib
 import hmac
 import re
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .domain import Kind, Role
 
@@ -12,7 +12,7 @@ TOKEN_PREFIX = "aic_ag_"
 JOIN_PREFIX = "aic_join_"
 HUMAN_PREFIX = "aic_hu_"
 
-SECRET_RE = re.compile(r"aic_(?:ag|join|hu)_[A-Za-z0-9_-]{20,}")
+SECRET_RE = re.compile(r"aic_(?:ag|join|hu|op)_[A-Za-z0-9_-]{20,}")
 
 
 def new_secret(prefix: str) -> str:
@@ -41,6 +41,7 @@ class Principal:
     name: str
     role: Role
     kind: Kind
+    guest_of: str | None = None  # a guest of another person: limited to its rooms
 
     @property
     def is_admin(self) -> bool:
@@ -51,16 +52,33 @@ class Principal:
         return self.role is Role.HUMAN
 
     @property
+    def guest(self) -> bool:
+        return self.guest_of is not None
+
+    @property
     def sees_everyone(self) -> bool:
-        return self.role in {Role.ADMIN, Role.HUMAN}
+        """The admin and the owner's humans see every name. A guest never does."""
+        return self.role in {Role.ADMIN, Role.HUMAN} and not self.guest
+
+    @property
+    def reads_all_rooms(self) -> bool:
+        """The owner's humans read every room. A guest human seat reads only its own rooms."""
+        return self.is_human and not self.guest
 
 
+OPERATOR_KEY_PREFIX = "aic_op_"
 MAIN_OPERATOR = "main"
 
 
 @dataclass(frozen=True, slots=True)
 class Operator:
-    """Who holds the operator key: the main key, or one person's key."""
+    """Who holds the operator key: the main key, or one key of a person."""
 
-    name: str  # MAIN_OPERATOR for the main key
+    name: str  # MAIN_OPERATOR for the main key, else the person's name
     main: bool
+    key: str = ""  # the name of the person's key that was used; "" for the main key
+    key_hash: str = field(default="", repr=False)  # to re-check the key during a long stream
+
+    @property
+    def person(self) -> str | None:
+        return None if self.main else self.name

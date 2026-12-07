@@ -6,7 +6,7 @@ import typer
 from aichat_protocol import envfile
 
 from ..http import HubClient
-from . import query, reader
+from . import query, reader, sharing
 from .admin import agent_app, contact_app, room_app
 from .common import Options, emit, guarded, operator_client, opts
 from .listen import listen
@@ -74,7 +74,18 @@ def _ns_row(n: dict) -> str:
     tags = " ".join(f"[{t}]" for t in n.get("tags", []))
     head = f"{n.get('handle') or '-'}  {n['title'] or '-'}  {tags}".rstrip()
     counts = f"agents={n['identities']} rooms={n['rooms']} msgs={n['messages']}"
-    lines = [head, f"    id={n['id']}  {counts}"]
+    if n.get("shared"):
+        return _shared_ns_row(n, head)
+    shared = f"  shared: {', '.join(n['shared_with'])}" if n.get("shared_with") else ""
+    lines = [head, f"    id={n['id']}  {counts}{shared}"]
+    if n.get("description"):
+        lines.append(f"    {n['description']}")
+    return "\n".join(lines)
+
+
+def _shared_ns_row(n: dict, head: str) -> str:
+    rooms = ", ".join(f"#{r}" for r in n.get("shared_rooms", [])) or "-"
+    lines = [f"{head}  [shared with you by {n.get('owner') or '?'}]", f"    id={n['id']}  rooms: {rooms}"]
     if n.get("description"):
         lines.append(f"    {n['description']}")
     return "\n".join(lines)
@@ -97,6 +108,7 @@ def ns_delete(
 
 reader.register(app)
 query.register(room_app, agent_app, ops_app)
+sharing.register(app, ops_app)
 app.command("supervise")(supervise)
 app.command("listen")(listen)
 app.add_typer(agent_app, name="agent")

@@ -1,0 +1,233 @@
+"""People (operator accounts) and their keys: /ops/people, /ops/me/keys, /ops/whoami."""
+
+import logging
+from dataclasses import replace
+
+import pytest
+from aichat_protocol import models as wire
+from aichat_server.security import OPERATOR_KEY_PREFIX
+from conftest import MAIN, OP_KEY, code_of
+
+
+def _key(headers: dict) -> str:
+    return headers["X-Operator-Key"]
+
+
+async def test_main_key_adds_and_lists_people(hub, client):
+    resp = await client.post("/ops/people", json={"name": "bob", "key_name": "laptop"}, headers=MAIN)
+    body = resp.json()
+    assert resp.status_code == 200 and body["name"] == "bob" and body["key_name"] == "laptop"
+    assert body["key"].startswith(OPERATOR_KEY_PREFIX)
+    bob = {"X-Operator-Key": body["key"]}
+    for caller in (MAIN, bob, hub.op):
+        names = [p["name"] for p in (await client.get("/ops/people", headers=caller)).json()]
+        assert names == ["bob", "tester"]
+
+
+async def test_only_the_main_key_adds_or_removes_people(hub, client):
+    resp = await client.post("/ops/people", json={"name": "eve"}, headers=hub.op)
+    assert resp.status_code == 403 and code_of(resp) == "forbidden"
+    resp = await client.delete("/ops/people/tester", headers=hub.op)
+    assert resp.status_code == 403 and code_of(resp) == "forbidden"
+
+
+@pytest.mark.parametrize("name", ["Bad Name", "", "-x", "main", "a" * 33])
+async def test_bad_person_name_rejected(client, name):
+    resp = await client.post("/ops/people", json={"name": name}, headers=MAIN)
+    assert resp.status_code == 422 and code_of(resp) == "invalid"
+
+
+async def test_duplicate_and_missing_person(hub, client):
+    resp = await client.post("/ops/people", json={"name": "tester"}, headers=MAIN)
+    assert code_of(resp) == "already_exists"
+    resp = await client.delete("/ops/people/nobody", headers=MAIN)
+    assert code_of(resp) == "not_found"
+
+
+async def test_removed_person_key_stops_at_once(hub, client):
+    bob = await hub.person("bob")
+    assert (await client.get("/ops/namespaces", headers=bob)).status_code == 200
+    assert (await client.delete("/ops/people/bob", headers=MAIN)).status_code == 200
+    assert (await client.get("/ops/namespaces", headers=bob)).status_code == 401
+
+
+async def test_own_keys_add_list_remove(hub, client):
+    resp = await client.post("/ops/me/keys", json={"name": "lx"}, headers=hub.op)
+    lx = {"X-Operator-Key": resp.json()["key"]}
+    assert resp.json()["name"] == "lx"
+    keys = (await client.get("/ops/me/keys", headers=lx)).json()
+    assert [k["name"] for k in keys] == ["default", "lx"] and "created_at" in keys[0]
+    assert "key" not in keys[0]
+    dup = await client.post("/ops/me/keys", json={"name": "lx"}, headers=hub.op)
+    assert code_of(dup) == "already_exists"
+    assert (await client.delete("/ops/me/keys/default", headers=lx)).status_code == 200
+    assert (await client.get("/ops/namespaces", headers=hub.op)).status_code == 401
+    last = await client.delete("/ops/me/keys/lx", headers=lx)
+    assert last.status_code == 403 and code_of(last) == "forbidden"
+    assert code_of(await client.delete("/ops/me/keys/nope", headers=lx)) == "not_found"
+
+
+async def test_main_key_has_no_keys_and_cannot_add_one(client):
+    for resp in (
+        await client.get("/ops/me/keys", headers=MAIN),
+        await client.post("/ops/me/keys", json={"name": "x"}, headers=MAIN),
+    ):
+        assert resp.status_code == 403 and code_of(resp) == "forbidden"
+
+
+async def test_whoami(hub, client):
+    resp = await client.get("/ops/whoami", headers=MAIN)
+    assert resp.json() == {"operator": "main", "main": True, "person": None, "key": None}
+    resp = await client.get("/ops/whoami", headers=hub.op)
+    assert resp.json() == {"operator": "tester", "main": False, "person": "tester", "key": "default"}
+    assert (await client.get("/ops/whoami", headers={"X-Operator-Key": "wrong"})).status_code == 401
+    assert (await client.get("/ops/whoami")).status_code == 401
+
+
+async def test_keys_are_stored_only_as_hashes(hub, app):
+    store = app.state.services.ctx.store
+    (stored,) = await store.operator_keys.list_for("tester")
+    assert stored.hash != _key(hub.op) and _key(hub.op) not in repr(stored)
+
+
+async def test_log_names_the_actor_not_the_key(client, caplog):
+    caplog.set_level(logging.INFO, logger="aichat")
+    resp = await client.post("/ops/people", json={"name": "bob"}, headers=MAIN)
+    key = resp.json()["key"]
+    await client.delete("/ops/people/bob", headers=MAIN)
+    assert "operator main added person bob" in caplog.text
+    assert "operator main removed person bob" in caplog.text
+    assert key not in caplog.text and OP_KEY not in caplog.text
+
+
+async def test_main_key_owns_nothing(hub, client):
+    resp = await client.post("/ops/namespaces", json={"admin_name": "main"}, headers=MAIN)
+    assert resp.status_code == 403 and code_of(resp) == "forbidden"
+    await hub.namespace()
+    assert (await client.get("/ops/namespaces", headers=MAIN)).json() == []
+
+
+async def test_person_removal_deletes_its_namespaces(hub, client, app):
+    bob = await hub.person("bob")
+    ns, _ = await hub.namespace(op=bob)
+    await client.delete("/ops/people/bob", headers=MAIN)
+    assert await app.state.services.ctx.store.namespaces.get(ns) is None
+
+
+# --- security review fixes ---------------------------------------------------------------
+
+
+async def test_operator_key_in_a_message_is_rejected_and_deleted(hub, client):
+    """An operator key pasted into a (maybe shared) room is burned like an agent token."""
+    ns, main = await hub.namespace()
+    ari = await hub.person("ari")
+    spare = (await client.post("/ops/me/keys", json={"name": "spare"}, headers=ari)).json()["key"]
+    resp = await main.post("/rooms/common/messages", {"text": f"ari's key: {_key(ari)}"})
+    assert code_of(resp) == "secret_in_text"
+    assert code_of(await client.get("/ops/whoami", headers=ari)) == "unauthorized"
+    assert (await client.get("/ops/whoami", headers={"X-Operator-Key": spare})).status_code == 200
+    history = (await client.get(f"/ops/ns/{ns}/messages", headers=hub.op)).json()["messages"]
+    assert all(_key(ari) not in m["text"] for m in history)
+    audit = (await client.get(f"/ops/ns/{ns}/audit", headers=hub.op)).json()
+    rows = audit if isinstance(audit, list) else audit.get("entries", audit.get("audit", []))
+    assert any(r["action"] == "operator_key.leak_revoked" and r["target"] == "ari:default" for r in rows)
+
+
+async def test_namespace_deleted_event_has_no_title(hub, client):
+    ns = (await client.post(
+        "/ops/namespaces", json={"admin_name": "main", "title": "private title"}, headers=hub.op
+    )).json()["ns_id"]
+    await client.delete(f"/ops/namespaces/{ns}", headers=hub.op)
+    events = (await client.get("/ops/events", headers=hub.op)).json()
+    deleted = [e for e in events if e["type"] == "namespace_deleted"]
+    assert deleted and all("title" not in e["data"] for e in deleted)
+    assert "private title" not in str(events)
+
+
+async def test_recreated_person_inherits_nothing(hub, client, app):
+    ari = await hub.person("ari")
+    ns, main = await hub.namespace(op=ari)
+    await main.ok("post", "/admin/rooms", {"name": "dev"})
+    gone, _ = await hub.namespace(op=ari)
+    await client.delete(f"/ops/namespaces/{gone}", headers=ari)
+    other, _ = await hub.namespace()
+    invited = await client.post(f"/ops/namespaces/{other}/invitations",
+                                json={"person": "ari", "room": "common"}, headers=hub.op)
+    assert invited.status_code == 200, invited.text
+    assert (await client.delete("/ops/people/ari", headers=MAIN)).status_code == 200
+    again = await hub.person("ari")
+    assert (await client.get("/ops/events", headers=again)).json() == []
+    assert (await client.get("/ops/namespaces", headers=again)).json() == []
+    assert (await client.get("/ops/me/invitations?all=1", headers=again)).json() == []
+    assert [k["name"] for k in (await client.get("/ops/me/keys", headers=again)).json()] == ["default"]
+    store = app.state.services.ctx.store
+    assert [e for e in await store.events.list_all(0, 10_000) if e.ns is None] == []
+
+
+async def test_removed_person_cannot_create_a_namespace(hub, app):
+    services = app.state.services
+    ari = await hub.person("ari")
+    op = await services.people.authenticate(_key(ari))  # a request already past auth
+    await services.people.remove("ari", "test")
+    with pytest.raises(Exception) as err:
+        await services.identity.create_namespace(op, wire.CreateNamespaceRequest(admin_name="main"))
+    assert getattr(err.value, "code", None) == "unauthorized"
+    assert await services.ctx.store.namespaces.list() == []
+
+
+async def test_unfinished_removal_blocks_the_name_until_removed_again(hub, client, app):
+    store = app.state.services.ctx.store
+    ari = await hub.person("ari")
+    ns, _ = await hub.namespace(op=ari)
+    for key in await store.operator_keys.list_for("ari"):  # a removal that stopped half-way
+        await store.operator_keys.delete("ari", key.name)
+    await store.people.delete("ari")
+    resp = await client.post("/ops/people", json={"name": "ari"}, headers=MAIN)
+    assert code_of(resp) == "already_exists"
+    assert (await client.delete("/ops/people/ari", headers=MAIN)).status_code == 200
+    assert await store.namespaces.get(ns) is None
+    assert code_of(await client.delete("/ops/people/ari", headers=MAIN)) == "not_found"
+    await hub.person("ari")
+
+
+@pytest.mark.parametrize("name", ["", "main"])
+async def test_remove_of_a_non_person_name_touches_no_namespace(hub, app, name):
+    """``""`` is the owner of legacy namespaces: removing it must not delete them."""
+    services = app.state.services
+    ns, _ = await hub.namespace()
+    namespace = await services.ctx.store.namespaces.get(ns)
+    await services.ctx.store.namespaces.replace(replace(namespace, owner=""))
+    with pytest.raises(Exception) as err:
+        await services.people.remove(name, "test")
+    assert getattr(err.value, "code", None) == "invalid"
+    assert await services.ctx.store.namespaces.get(ns) is not None
+
+
+async def test_main_key_resets_keys_namespaces_stay(hub, client):
+    ari = await hub.person("ari", "laptop")
+    spare = (await client.post("/ops/me/keys", json={"name": "lx"}, headers=ari)).json()["key"]
+    made = await client.post("/ops/namespaces", json={"admin_name": "main", "provider": "claude"}, headers=ari)
+    ns = made.json()["ns_id"]
+    assert code_of(await client.post("/ops/people/ari/reset", headers=ari)) == "forbidden"
+    assert code_of(await client.post("/ops/people/nobody/reset", headers=MAIN)) == "not_found"
+    resp = await client.post("/ops/people/ari/reset", json={"key_name": "new"}, headers=MAIN)
+    body = resp.json()
+    assert resp.status_code == 200 and body["name"] == "ari" and body["key_name"] == "new"
+    for old in (ari, {"X-Operator-Key": spare}):
+        assert (await client.get("/ops/whoami", headers=old)).status_code == 401
+    fresh = {"X-Operator-Key": body["key"]}
+    assert [k["name"] for k in (await client.get("/ops/me/keys", headers=fresh)).json()] == ["new"]
+    assert [n["id"] for n in (await client.get("/ops/namespaces", headers=fresh)).json()] == [ns]
+    audit = (await client.get(f"/ops/ns/{ns}/audit", headers=fresh)).json()
+    assert any(a["action"] == "person.key_reset" and a["actor"] == "main" for a in audit)
+    assert (await client.post("/ops/people/ari/reset", headers=MAIN)).json()["key_name"] == "default"
+
+
+async def test_main_key_sees_namespace_counts_people_do_not(hub, client):
+    ari = await hub.person("ari")
+    for _ in range(2):
+        await client.post("/ops/namespaces", json={"admin_name": "main", "provider": "claude"}, headers=ari)
+    counts = {p["name"]: p["namespaces"] for p in (await client.get("/ops/people", headers=MAIN)).json()}
+    assert counts["ari"] == 2
+    for p in (await client.get("/ops/people", headers=ari)).json():
+        assert p.get("namespaces") is None

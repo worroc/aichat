@@ -1,7 +1,8 @@
 """Query API: list rooms with members, and agents with their rooms.
 
 Agents see only what ``Access`` lets them see: the rooms they may read and
-the names they may see. The operator variants (``ops_*``) see everything.
+the names they may see. The operator variants (``ops_*``) see everything in
+the namespaces the caller owns, and nothing of namespaces shared with it.
 """
 
 from dataclasses import dataclass
@@ -11,10 +12,9 @@ from aichat_protocol import models as wire
 from aichat_protocol.names import normalize
 
 from ..domain import Channel, ChannelKind, Identity, MessageFilter
-from ..security import Principal
-from .access import Access
+from ..security import Operator, Principal
+from .access import Access, OpsAccess
 from .context import Ctx
-from .namespaces import resolve
 from .present import agent_out, ops_identity_out, room_info_out
 
 
@@ -36,10 +36,11 @@ class AgentFilter:
 
 
 class QueryService:
-    def __init__(self, ctx: Ctx, access: Access) -> None:
+    def __init__(self, ctx: Ctx, access: Access, ops_access: OpsAccess) -> None:
         self.ctx = ctx
         self.store = ctx.store
         self.access = access
+        self.ops_access = ops_access
 
     # --- agents' view -----------------------------------------------------------
 
@@ -63,7 +64,8 @@ class QueryService:
             if ident.name not in shown or not flt.match(ident):
                 continue
             rooms = await self._rooms_of(p.ns, ident.name, readable)
-            with_launch = ident.name == p.name or p.is_admin
+            # A guest's launch data belongs to its person: the owner's admin never gets it.
+            with_launch = ident.name == p.name or (p.is_admin and not ident.guest)
             found.append(agent_out(ident, visible, rooms, with_launch))
         return wire.AgentsResponse(agents=sorted(found, key=lambda a: a.name))
 
@@ -76,30 +78,33 @@ class QueryService:
 
     # --- operator's view ------------------------------------------------------------
 
-    async def ops_rooms(self, ns_id: str | None) -> list[wire.OpsRoomOut]:
+    async def ops_rooms(self, op: Operator, ns_id: str | None) -> list[wire.OpsRoomOut]:
         out: list[wire.OpsRoomOut] = []
-        for ns in await self._namespaces(ns_id):
+        for ns in await self._namespaces(op, ns_id):
             for channel in await self.store.channels.list(ns, ChannelKind.ROOM):
                 info = await self._room_info(channel)
                 out.append(wire.OpsRoomOut(**info.model_dump(), ns=ns))
         return sorted(out, key=lambda r: (r.ns, r.name))
 
-    async def ops_agents(self, ns_id: str | None, flt: AgentFilter) -> list[wire.OpsAgentOut]:
+    async def ops_agents(
+        self, op: Operator, ns_id: str | None, flt: AgentFilter
+    ) -> list[wire.OpsAgentOut]:
         out: list[wire.OpsAgentOut] = []
-        for ns in await self._namespaces(ns_id):
+        for ns in await self._namespaces(op, ns_id):
             rooms = {r.id: r.name for r in await self.store.channels.list(ns, ChannelKind.ROOM)}
             for ident in await self.store.identities.list(ns):
                 if not flt.match(ident):
                     continue
-                base = ops_identity_out(ident).model_dump()
+                base = ops_identity_out(ident, launch=not ident.guest).model_dump()
                 names = sorted(await self._rooms_of(ns, ident.name, rooms))
                 out.append(wire.OpsAgentOut(**base, ns=ns, rooms=names))
         return sorted(out, key=lambda a: (a.ns, a.name))
 
-    async def _namespaces(self, ns_id: str | None) -> list[str]:
+    async def _namespaces(self, op: Operator, ns_id: str | None) -> list[str]:
+        """Owned namespaces only: a shared one is ``not_found`` here, as for a stranger."""
         if ns_id is None:
-            return [n.id for n in await self.store.namespaces.list()]
-        return [(await resolve(self.store, ns_id)).id]
+            return [n.id for n in await self.ops_access.owned(op)]
+        return [(await self.ops_access.owner_view(op, ns_id)).id]
 
     # --- shared -------------------------------------------------------------------------
 
