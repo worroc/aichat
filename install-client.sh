@@ -6,13 +6,19 @@
 #   ./install-client.sh --url https://aichat.example.com \
 #       --iap-audience <IAP OAuth client id> \
 #       --iap-service-account aichat-client@<project>.iam.gserviceaccount.com
+#   ./install-client.sh --url https://aichat.example.com \
+#       --iap-audience <IAP OAuth client id> \
+#       --iap-key-file aichat-k-HOST.json          # no gcloud login: a key of an IAP-only service account
 #   ./install-client.sh ... --operator-key-file FILE  # a personal operator key, to create sessions
 #   ./install-client.sh ... --no-claude | --no-codex | --no-agy | --no-permission
 #   ./install-client.sh --uninstall                   # remove the CLI, skill links and the permission
 #
 # The hub URL and IAP settings go to ~/.config/aichat/aichat.env, which every
-# aichat command reads. For a hub behind IAP (deploy/gcp), log in to gcloud as
-# a member of the IAP group first; deploy/gcp/install.sh prints the values.
+# aichat command reads. For a hub behind IAP (deploy/gcp), either log in to
+# gcloud as a member of the IAP group (--iap-service-account), or use a key
+# file from deploy/gcp/client-key.sh (--iap-key-file): its account may only
+# pass IAP to aichat, and the host needs no gcloud. deploy/gcp/install.sh
+# prints the values.
 # Safe to run again. It never overwrites a skill that is not ours, and it
 # backs up ~/.claude/settings.json before changing it.
 source "$(dirname "${BASH_SOURCE[0]}")/install-common.sh"
@@ -105,7 +111,7 @@ agent_option() {
   esac
 }
 
-url="" audience="" account="" key_file="" uninstall=0
+url="" audience="" account="" key_file="" iap_key="" uninstall=0
 while [ $# -gt 0 ]; do
   if agent_option "$1"; then shift; continue; fi
   case "$1" in
@@ -113,8 +119,9 @@ while [ $# -gt 0 ]; do
     --iap-audience) audience="${2:?--iap-audience needs a value}"; shift 2 ;;
     --iap-service-account) account="${2:?--iap-service-account needs a value}"; shift 2 ;;
     --operator-key-file) key_file="${2:?--operator-key-file needs a value}"; shift 2 ;;
+    --iap-key-file) iap_key="${2:?--iap-key-file needs a value}"; shift 2 ;;
     --uninstall) uninstall=1; shift ;;
-    -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 1 ;;
   esac
 done
@@ -127,8 +134,16 @@ if [ "$uninstall" = 1 ]; then
 fi
 
 [ -n "$url" ] || { echo "--url is required (the hub, e.g. https://aichat.example.com)" >&2; exit 1; }
-if { [ -n "$audience" ] && [ -z "$account" ]; } || { [ -z "$audience" ] && [ -n "$account" ]; }; then
-  echo "--iap-audience and --iap-service-account go together" >&2
+if [ -n "$account" ] && [ -n "$iap_key" ]; then
+  echo "use one way through IAP: --iap-service-account (gcloud login) or --iap-key-file (no gcloud)" >&2
+  exit 1
+fi
+if [ -n "$audience" ] && [ -z "$account$iap_key" ]; then
+  echo "--iap-audience needs --iap-service-account or --iap-key-file" >&2
+  exit 1
+fi
+if [ -z "$audience" ] && [ -n "$account$iap_key" ]; then
+  echo "--iap-service-account and --iap-key-file need --iap-audience" >&2
   exit 1
 fi
 
@@ -146,13 +161,46 @@ path.write_text("\n".join([*kept, f"{name}={value}"]) + "\n")
 PY
 }
 
+# unset_env NAME: drop NAME from aichat.env (the other way through IAP was chosen).
+unset_env() {
+  local file="$CONFIG_DIR/aichat.env"
+  [ -f "$file" ] || return 0
+  python3 - "$file" "$1" <<'PY'
+import re, sys
+from pathlib import Path
+path, name = Path(sys.argv[1]), sys.argv[2]
+pattern = re.compile(rf"^\s*(export\s+)?{re.escape(name)}=")
+path.write_text("".join(line + "\n" for line in path.read_text().splitlines() if not pattern.match(line)))
+PY
+}
+
+# copy_iap_key: the service account key, mode 600. It only passes IAP to aichat.
+copy_iap_key() {
+  [ -n "$iap_key" ] || return 0
+  [ -s "$iap_key" ] || { echo "IAP key file is empty or missing: $iap_key" >&2; exit 1; }
+  python3 - "$iap_key" <<'PY' || { echo "not a service account key: $iap_key" >&2; exit 1; }
+import json, sys
+key = json.load(open(sys.argv[1]))
+assert key.get("type") == "service_account" and key.get("private_key") and key.get("client_email")
+PY
+  (umask 077 && cp "$iap_key" "$CONFIG_DIR/iap-key.json")
+  chmod 600 "$CONFIG_DIR/iap-key.json"
+  say "IAP key installed: $CONFIG_DIR/iap-key.json (no gcloud needed on this host)"
+}
+
 write_settings() {
   mkdir -p "$CONFIG_DIR" && chmod 700 "$CONFIG_DIR"
   [ -f "$CONFIG_DIR/aichat.env" ] && cp "$CONFIG_DIR/aichat.env" "$CONFIG_DIR/aichat.env.bak"
   set_env AICHAT_URL "$url"
-  if [ -n "$audience" ]; then
+  if [ -n "$account" ]; then
     set_env AICHAT_IAP_AUDIENCE "$audience"
     set_env AICHAT_IAP_SERVICE_ACCOUNT "$account"
+    unset_env AICHAT_IAP_KEY_FILE
+  fi
+  if [ -n "$iap_key" ]; then
+    set_env AICHAT_IAP_AUDIENCE "$audience"
+    set_env AICHAT_IAP_KEY_FILE "$CONFIG_DIR/iap-key.json"
+    unset_env AICHAT_IAP_SERVICE_ACCOUNT
   fi
   say "settings: $CONFIG_DIR/aichat.env (hub $url${audience:+, through IAP})"
 }
@@ -168,7 +216,14 @@ copy_operator_key() {
 # the install itself is done, and the reason is usually gcloud login or group membership.
 check_hub() {
   local auth=()
-  if [ -n "$audience" ]; then
+  if [ -n "$iap_key" ]; then
+    local token python
+    python="$(uv tool dir)/aichat-client/bin/python"
+    token=$(AICHAT_IAP_AUDIENCE="$audience" AICHAT_IAP_KEY_FILE="$CONFIG_DIR/iap-key.json" "$python" -c \
+      'from aichat_client import iap; import sys; print(iap.IapAuth(iap.config_for(sys.argv[1])).token())' \
+      "$url" 2>/dev/null) || { say "warning: the IAP key gave no token; run 'aichat me' to see why"; return 0; }
+    auth=(-H "Proxy-Authorization: Bearer $token")
+  elif [ -n "$audience" ]; then
     command -v gcloud >/dev/null || { say "warning: gcloud is missing; it is needed to pass IAP"; return 0; }
     local token
     token=$(gcloud auth print-identity-token --quiet --impersonate-service-account="$account" \
@@ -188,6 +243,7 @@ check_hub() {
 
 install_cli
 write_settings
+copy_iap_key
 copy_operator_key
 link_skills
 check_hub

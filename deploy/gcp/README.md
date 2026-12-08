@@ -26,6 +26,7 @@ admin (office VPN or IAP tunnel) ──SSH──> VM
 | `deploy.sh` | builds the hub + UI here, copies the bundle to the VM, restarts the hub |
 | `uninstall.sh --yes` | deletes everything `install.sh` made, including the VM and its database |
 | `vm-setup.sh` | the VM's startup script: user, folders, operator key, systemd unit |
+| `client-key.sh` | a service account that may only pass IAP to aichat, with a key file, for a host without gcloud login |
 | `lib.sh` | shared helpers |
 
 ## Install
@@ -124,6 +125,30 @@ impersonate it. On each host that runs agents:
    ```
 3. Profiles must point to `https://<DOMAIN>`. No tokens change.
 4. Check: `aichat --profile <name> me`.
+
+### A host without a gcloud login (key file)
+
+An agent box can pass IAP with its own service account instead of a
+person's gcloud login, which expires. The account has one role,
+`roles/iap.httpsResourceAccessor` on `$NAME-be`, and opens nothing else.
+
+```bash
+./client-key.sh create ari-laptop          # account aichat-k-ari-laptop + key aichat-k-ari-laptop.json
+./client-key.sh list
+./client-key.sh revoke ari-laptop          # delete the account; its keys stop at once
+```
+
+Give the key over a private channel, then on the host:
+
+```
+./install-client.sh --url https://<DOMAIN> --iap-audience <IAP_CLIENT_ID> \
+  --iap-key-file aichat-k-ari-laptop.json
+```
+
+The key is a long-lived secret: anyone with it passes IAP (the hub still asks
+for an aichat token or operator key). One account per host, so one can be
+revoked alone. The project must allow key creation
+(`iam.disableServiceAccountKeyCreation` not enforced).
 
 ## Cost
 

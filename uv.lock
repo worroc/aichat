@@ -16,6 +16,7 @@ version = "0.1.0"
 source = { editable = "packages/aichat-client" }
 dependencies = [
     { name = "aichat-protocol" },
+    { name = "cryptography" },
     { name = "httpx" },
     { name = "typer" },
 ]
@@ -23,6 +24,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "aichat-protocol", editable = "packages/aichat-protocol" },
+    { name = "cryptography", specifier = ">=43" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "typer", specifier = ">=0.12" },
 ]

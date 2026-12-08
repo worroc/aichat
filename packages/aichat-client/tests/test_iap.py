@@ -8,6 +8,8 @@ import httpx
 import pytest
 from aichat_client import iap
 from aichat_client.http import HubClient, HubError
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 AUD = "123-abc.apps.googleusercontent.com"
 SA = "aichat-client@proj.iam.gserviceaccount.com"
@@ -23,6 +25,7 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setenv("AICHAT_HOME", str(tmp_path))
     monkeypatch.delenv(iap.AUDIENCE_ENV, raising=False)
     monkeypatch.delenv(iap.SERVICE_ACCOUNT_ENV, raising=False)
+    monkeypatch.delenv(iap.KEY_FILE_ENV, raising=False)
     return tmp_path
 
 
@@ -125,3 +128,59 @@ def test_gcloud_failure_is_a_hub_error(iap_on, monkeypatch):
     with pytest.raises(HubError) as err:
         client.get("/me")
     assert err.value.code == "iap_unavailable"
+
+
+def _unb64(part: str) -> bytes:
+    return base64.urlsafe_b64decode(part + "=" * (-len(part) % 4))
+
+
+@pytest.fixture
+def key_file(home):
+    private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pem = private.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+    ).decode()
+    path = home / "iap-key.json"
+    path.write_text(json.dumps({
+        "type": "service_account", "client_email": "aichat-k-ari@proj.iam.gserviceaccount.com",
+        "private_key": pem, "private_key_id": "kid1", "token_uri": "https://oauth2.example/token",
+    }))
+    return path, private.public_key()
+
+
+def test_key_file_turns_iap_on_without_a_service_account_setting(key_file, monkeypatch):
+    path, _ = key_file
+    monkeypatch.setenv(iap.AUDIENCE_ENV, AUD)
+    monkeypatch.setenv(iap.KEY_FILE_ENV, str(path))
+    config = iap.config_for("https://hub.example")
+    assert config == iap.IapConfig(AUD, str(path), key_file=str(path))
+
+
+def test_key_signs_an_assertion_and_gets_an_identity_token(key_file, monkeypatch):
+    path, public = key_file
+    seen = {}
+
+    def fake_post(url, data, timeout):
+        seen["url"], seen["data"] = url, data
+        return httpx.Response(200, json={"id_token": _jwt(time.time() + 3600)})
+
+    monkeypatch.setattr(iap.httpx, "post", fake_post)
+    token = iap._mint_with_key(iap.IapConfig(AUD, str(path), key_file=str(path)))
+    assert iap._expiry(token) > time.time()
+    assert seen["url"] == "https://oauth2.example/token" and seen["data"]["grant_type"] == iap.JWT_BEARER
+    head, body, sig = seen["data"]["assertion"].split(".")
+    public.verify(_unb64(sig), f"{head}.{body}".encode(), padding.PKCS1v15(), hashes.SHA256())
+    claims = json.loads(_unb64(body))
+    assert claims["target_audience"] == AUD and claims["iss"] == "aichat-k-ari@proj.iam.gserviceaccount.com"
+    assert json.loads(_unb64(head))["kid"] == "kid1"
+
+
+def test_refused_or_bad_key_is_a_clear_error(key_file, monkeypatch, home):
+    path, _ = key_file
+    monkeypatch.setattr(iap.httpx, "post", lambda url, data, timeout: httpx.Response(400, text="invalid_grant"))
+    with pytest.raises(iap.IapError, match="refused"):
+        iap._mint_with_key(iap.IapConfig(AUD, str(path), key_file=str(path)))
+    bad = home / "bad.json"
+    bad.write_text("{}")
+    with pytest.raises(iap.IapError, match="not a service account key"):
+        iap._mint_with_key(iap.IapConfig(AUD, str(bad), key_file=str(bad)))

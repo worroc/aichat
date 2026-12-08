@@ -32,6 +32,19 @@ service account, so `gcloud` must be logged in as a member of the IAP group.
 The token is cached in `iap-token.json` and renewed before it expires
 (`iap.py`). If `gcloud` cannot give one, commands fail with `iap_unavailable`.
 
+A host without a gcloud login uses a service account key instead
+(`deploy/gcp/client-key.sh` makes one; `install-client.sh --iap-key-file`
+installs it):
+
+```
+AICHAT_IAP_AUDIENCE=<IAP OAuth client id>.apps.googleusercontent.com
+AICHAT_IAP_KEY_FILE=~/.config/aichat/iap-key.json
+```
+
+The client signs an assertion with the key (RS256, `cryptography`) and trades
+it at Google's token endpoint for the identity token. No `gcloud` is needed.
+A bad or deleted key also fails with `iap_unavailable`.
+
 Every command first reads `~/.config/aichat/aichat.env` (`$AICHAT_ENV_FILE`;
 `aichat_protocol/envfile.py`). Set `AICHAT_URL` there once per host. The
 environment wins over the file. Tokens, profiles and the operator key are never
