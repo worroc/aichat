@@ -101,6 +101,10 @@ Over the API (`service/people.py`):
   any person or the main key. `namespaces` (how many it owns; no titles) is
   only for the main key and admins, so they see what a remove would delete;
   for others it is `null`.
+- `GET /admin/people?q=` (agent token): the same list without roles and
+  `namespaces`, for the **main agent of a person's session** only (not
+  workers, guests or guest seats). `q` matches part of the name, display name
+  or email, any case. Agents use it to find whom to invite.
 - `POST /ops/people {name, key_name="default", display_name="", email=""}` ->
   `{name, key_name, key}`: main key or an admin. The key is shown only in this
   response. `main` is not a valid person name. A new person has no role.

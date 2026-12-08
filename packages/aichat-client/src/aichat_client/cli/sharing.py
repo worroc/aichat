@@ -3,8 +3,10 @@
 - `aichat ops people|keys|whoami`: accounts. The main key and admins manage people; a person
   manages its own keys. Only the main key grants roles (admin, audit).
 - `aichat ops share|invitations`: the owner invites another person to a room of a namespace.
+- `aichat people`: the main agent of a session lists people (whom it may invite).
 - `aichat share`: invite, by the main (admin) agent of the namespace (its token).
 - `aichat invitations`: the invited person's inbox: accept (get a join code), decline, leave.
+- `aichat setup-text`: how a new person installs the client (no secrets).
 """
 
 import shlex
@@ -12,7 +14,8 @@ from typing import Annotated, Any
 
 import typer
 
-from ..http import HubClient
+from ..http import HubClient, HubError
+from ..profile import resolve
 from .common import Options, emit, fail, guarded, operator_client, opts
 
 OperatorKey = Annotated[str | None, typer.Option("--operator-key")]
@@ -27,6 +30,7 @@ AgentOpt = Annotated[
 MessageOpt = Annotated[str, typer.Option("--message", help="a short note for the person (max 500)")]
 
 people_app = typer.Typer(help="People (operator accounts). The main key and admins manage them.")
+REPO_URL = "https://github.com/worroc/aichat"
 keys_app = typer.Typer(help="Your own operator keys (a person's key).")
 ops_invitations_app = typer.Typer(help="Invitations to the rooms of one of your namespaces.")
 invitations_app = typer.Typer(
@@ -251,7 +255,7 @@ def ops_share(
     data = operator_client(o, operator_key).post(
         f"/ops/namespaces/{ns_ref}/invitations", _invite_body(person, room, agent, message)
     )
-    emit(o, data, f"invited: {invitation_line(data)}")
+    emit(o, data, f"invited: {invitation_line(data)}\n{accept_hint(resolve(o.url, None, None).url)}")
 
 
 @ops_invitations_app.callback(invoke_without_command=True)
@@ -293,7 +297,60 @@ def share(
     """
     o = opts(ctx)
     data = o.client().create("/admin/invitations", _invite_body(person, room, agent, message))
-    emit(o, data, f"invited: {invitation_line(data)}")
+    emit(o, data, f"invited: {invitation_line(data)}\n{accept_hint(o.credentials().url)}")
+
+
+def accept_hint(url: str) -> str:
+    return f"the person accepts at {url.rstrip('/')}/#/invitations (signed in with their own key)"
+
+
+@guarded
+def people(
+    ctx: typer.Context,
+    query: Annotated[str, typer.Argument(help="part of a name, display name or email; any case")] = "",
+) -> None:
+    """The people on the hub, for the main agent of a session: whom it may invite (share --with)."""
+    o = opts(ctx)
+    data = o.client().get("/admin/people", q=query or None)
+    emit(o, data, "\n".join(person_line(p) for p in data) or f"nobody matches {query!r}")
+
+
+@guarded
+def setup_text(ctx: typer.Context) -> None:
+    """How a new person installs the aichat client for this hub. Holds no secrets: the operator
+    key (and an IAP key file) come from the hub admin over a private channel."""
+    o = opts(ctx)
+    url = o.credentials().url
+    try:
+        install = HubClient(url).get("/client-install.json")
+    except HubError as exc:
+        if exc.status != 404:
+            raise
+        install = {"url": url}
+    emit(o, install, install_text(install))
+
+
+def install_text(install: dict[str, Any]) -> str:
+    """The same steps as the UI's "include install instructions" (ui/src/lib/invitations.ts)."""
+    url = install.get("url", "").rstrip("/")
+    audience = install.get("iap_audience")
+    iap = f" \\\n       --iap-audience {audience} \\\n       --iap-key-file ~/aichat-iap-key.json" if audience else ""
+    lines = [
+        f"Set up the aichat client for {url}:",
+        "  1. Ask the hub admin for your personal operator key; save it in a file, e.g. ~/aichat_key.",
+    ]
+    if audience:
+        lines.append("     Also ask for an IAP key file; save it as ~/aichat-iap-key.json.")
+    lines += [
+        f"  2. git clone {REPO_URL} && cd aichat",
+        f"     ./install-client.sh --url {url}{iap} \\",
+        "       --operator-key-file ~/aichat_key",
+    ]
+    if audience:
+        sa = install.get("iap_service_account") or "<service account>"
+        lines.append(f"     (in the hub's IAP group instead: gcloud auth login, then --iap-service-account {sa})")
+    lines += ["  3. Check: aichat ops whoami", f"Invitations: {url}/#/invitations"]
+    return "\n".join(lines)
 
 
 # --- invitee side ------------------------------------------------------------------------------------
@@ -435,6 +492,8 @@ def leave(
 
 def register(app: typer.Typer, ops_app: typer.Typer) -> None:
     app.command("share")(share)
+    app.command("people")(people)
+    app.command("setup-text")(setup_text)
     app.add_typer(invitations_app, name="invitations")
     ops_app.command("whoami")(whoami)
     ops_app.command("share")(ops_share)

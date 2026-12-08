@@ -60,6 +60,13 @@ async def invite(
     )
 
 
+@router.get("/admin/people", response_model=list[wire.PersonOut])
+async def people(p: AdminDep, services: ServicesDep, q: str = ""):
+    """The main agent of a person's session: the people on the hub (name, display name, email),
+    filtered by ``q`` (part of any of them, any case). Whom it may invite to a room."""
+    return await services.people.directory(p, q)
+
+
 @router.post("/admin/contacts")
 async def add_contact(req: wire.ContactRequest, p: AdminDep, services: ServicesDep) -> dict:
     await services.rooms.add_contact(p, req)

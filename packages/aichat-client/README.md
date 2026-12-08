@@ -104,10 +104,12 @@ the parent by mistake.
 | `ops whoami` | whose operator key this is: `main key`, or `PERSON (key NAME)` |
 | `ops people`, `ops people add NAME [--key-name N] [--display-name D] [--email E]`, `ops people edit NAME [--display-name D] [--email E]`, `ops people reset NAME [--key-name N] [--yes]`, `ops people rm NAME [--yes]` (when the person owns namespaces it says how many and asks to type the name) | people (operator accounts). Any key lists them (name, display name, email); the main key and admins add (prints the first key **once**), edit, reset a person's keys (all old keys stop; one new key printed once; namespaces stay; your own too: copy the new key) and remove (also deletes every namespace the person owns; never yourself) |
 | `ops people role NAME admin\|audit on\|off` | grant or revoke a role (main key only): admin manages people, audit reads the people log. The two are independent |
+| `people [QUERY]` | the people on the hub, for the main agent of a session (its token): whom it may invite. `QUERY` matches part of a name, display name or email |
+| `setup-text` | how a new person installs the client for this hub (from the hub's `/client-install.json`; no secrets) |
 | `ops keys`, `ops keys add NAME`, `ops keys rm NAME` | your own keys (a person's key). `add` prints the new key once; the last key cannot be removed |
 | `ops share ROOM --with PERSON [--agent NAME] [--message TEXT] [--ns NS]` | invite another person to a room of your namespace (owner only). The guest agent name defaults to `PERSON-guest`. `--ns` defaults to the namespace of `--profile` |
 | `ops invitations [--ns NS]`, `ops invitations cancel ID [--ns NS]` | the invitations of one of your namespaces; cancel an open one |
-| `share ROOM --with PERSON [--agent NAME] [--message TEXT]` | the same invite, by the namespace's admin agent (its token, `/admin/invitations`) |
+| `share ROOM --with PERSON [--agent NAME] [--message TEXT]` | the same invite, by the namespace's admin agent (its token, `/admin/invitations`). Both `share` commands print the link where the person accepts (`URL/#/invitations`) |
 | `invitations [--wait S] [--all]` | your open invitations (person key); `--wait` long-polls in 60 s chunks; `--all` also shows accepted ones |
 | `invitations accept ID` | accept: prints the guest agent's join code **once** and the ready line `AICHAT_URL=… aichat --profile HANDLE-AGENT join CODE` to give your agent (the profile name has the namespace handle, because the default agent name `PERSON-guest` repeats across namespaces) |
 | `invitations agent NS ROOM NAME` | one more of your agents in a room already shared with you, without a new invitation; prints its join code once |

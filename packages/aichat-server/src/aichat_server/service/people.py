@@ -9,7 +9,8 @@
 * A person with the *audit* role reads the people log (who added, edited,
   reset or removed whom). Only the main key grants it; it is independent of
   admin. It opens no namespace audit.
-* Every person may list people (name, display name, email).
+* Every person may list people (name, display name, email); so may the main
+  agent of a person's session (``directory``), to find whom to invite.
 * A person has one or more keys. Only the sha256 of a key is stored, in the
   store. A person adds and removes its own keys. A *reset* (all old keys go,
   one new key is made) is for a person who lost its keys. Each reset is in the
@@ -40,6 +41,7 @@ from ..security import (
     MAIN_OPERATOR,
     OPERATOR_KEY_PREFIX,
     Operator,
+    Principal,
     hash_secret,
     new_secret,
     operator_key_ok,
@@ -90,6 +92,12 @@ def person_out(person: Person, namespaces: int | None = None) -> wire.PersonOut:
         name=person.name, display_name=person.display_name, email=person.email,
         admin=person.admin, audit=person.audit, namespaces=namespaces,
     )
+
+
+def matches(person: Person, query: str) -> bool:
+    """Case-insensitive: the query in the name, the display name or the email."""
+    query = query.strip().lower()
+    return not query or any(query in v.lower() for v in (person.name, person.display_name, person.email))
 
 
 async def add_key(store: Store, person: str, key_name: str) -> str:
@@ -145,6 +153,15 @@ class PeopleService:
             return [person_out(p) for p in people]
         counts = await self.owned_counts()
         return [person_out(p, counts.get(p.name, 0)) for p in people]
+
+    async def directory(self, p: Principal, query: str) -> list[wire.PersonOut]:
+        """For the main (admin) agent of a person's session: whom it may invite."""
+        await self.ctx.identity(p)
+        namespace = await self.store.namespaces.get(p.ns)
+        if p.guest or namespace is None or not namespace.owner:
+            raise forbidden("only the main agent of a person's session may list people")
+        found = [x for x in await self.store.people.list() if matches(x, query)]
+        return [wire.PersonOut(name=x.name, display_name=x.display_name, email=x.email) for x in found]
 
     async def owned_counts(self) -> dict[str, int]:
         counts: dict[str, int] = {}

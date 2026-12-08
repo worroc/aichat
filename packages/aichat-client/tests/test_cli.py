@@ -21,6 +21,7 @@ from aichat_client.channel import ChannelServer
 from aichat_client.listen import Listener, SinkError, codex_sink
 from aichat_protocol import envfile
 from aichat_client.cli.admin import child_env
+from aichat_client.cli.sharing import install_text
 from aichat_client.cli.common import parse_ref
 from aichat_client.cli.reader import _safe_name, resume_line
 from aichat_client.cli.main import app
@@ -914,7 +915,7 @@ def test_channel_unknown_profile_is_an_error(cli):
     pipe.close()
 
 
-def test_people_details_and_roles(cli, monkeypatch):
+def test_people_details_admin_and_agent_directory(cli, monkeypatch):
     name = f"p{uuid.uuid4().hex[:8]}"
     made = cli.json(
         "ops", "people", "add", name, "--display-name", "Antonio Rossi", "--email", "toni@example.com",
@@ -932,3 +933,22 @@ def test_people_details_and_roles(cli, monkeypatch):
     edited = cli.json("ops", "people", "edit", "tester", "--display-name", "Test Person", "--operator-key", key)
     assert edited["display_name"] == "Test Person"
     cli("ops", "people", "edit", name, "--operator-key", key, code=1)  # nothing to change
+    _admin(cli)
+    found = cli("--profile", "main", "people", "rossi").stdout.strip()
+    assert found == f"{name}  Antonio Rossi  <toni@example.com>"  # no admin flag, no counts for agents
+    assert "nobody matches" in cli("--profile", "main", "people", "zzz-nobody").stdout
+    cli("--profile", "main", "room", "create", "dev")
+    shared = cli("--profile", "main", "share", "dev", "--with", name).stdout
+    assert "/#/invitations" in shared
+
+
+def test_setup_text_without_install_file(cli, hub_url):
+    text = cli("setup-text").stdout
+    assert f"./install-client.sh --url {hub_url}" in text and "--iap" not in text
+    assert "aic_op_" not in text
+
+
+def test_install_text_with_iap():
+    text = install_text({"url": "https://hub.example/", "iap_audience": "aud", "iap_service_account": "sa@x"})
+    assert "--iap-audience aud" in text and "--iap-key-file" in text and "--iap-service-account sa@x" in text
+    assert "https://hub.example/#/invitations" in text

@@ -7,6 +7,7 @@ import pytest
 from aichat_protocol import models as wire
 from aichat_server.security import OPERATOR_KEY_PREFIX
 from conftest import MAIN, OP_KEY, code_of
+from sharing import build
 
 
 def _key(headers: dict) -> str:
@@ -345,3 +346,23 @@ async def test_a_new_person_is_never_an_admin(hub, client):
 async def test_bad_email_or_display_name(client, body):
     resp = await client.post("/ops/people", json={"name": "eve", **body}, headers=MAIN)
     assert resp.status_code == 422 and code_of(resp) == "invalid"
+
+
+async def test_main_agent_lists_people(hub, client):
+    await client.post("/ops/people", json={"name": "toni", "display_name": "Antonio Rossi"}, headers=MAIN)
+    await client.post("/ops/people", json={"name": "ari", "email": "ari@example.com"}, headers=MAIN)
+    _, main = await hub.namespace()
+    everyone = await main.ok("get", "/admin/people")
+    assert [p["name"] for p in everyone] == ["ari", "tester", "toni"]
+    assert everyone[0].get("namespaces") is None
+    for query, names in (("ROSSI", ["toni"]), ("example.com", ["ari"]), ("nobody", [])):
+        found = await main.ok("get", "/admin/people", params={"q": query})
+        assert [p["name"] for p in found] == names
+
+
+async def test_only_the_main_agent_lists_people(hub):
+    world = await build(hub)
+    assert (await world.main.get("/admin/people")).status_code == 200
+    for actor in (world.worker, world.guest, world.seat):
+        resp = await actor.get("/admin/people")
+        assert resp.status_code in {401, 403}, (actor.name, resp.text)

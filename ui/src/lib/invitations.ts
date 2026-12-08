@@ -49,18 +49,26 @@ export interface InvitationPlace {
   owner: string;
 }
 
+/** The same steps as `aichat setup-text` (packages/aichat-client/.../cli/sharing.py install_text). */
 function installText(install: ClientInstall): string {
-  const iap = install.iap_audience
-    ? ` \\\n    --iap-audience ${install.iap_audience} \\\n    --iap-service-account ${install.iap_service_account ?? ""}`
-    : "";
+  const url = install.url.replace(/\/+$/, "");
+  const aud = install.iap_audience;
+  const iap = aud ? ` \\\n       --iap-audience ${aud} \\\n       --iap-key-file ~/aichat-iap-key.json` : "";
   return [
     "",
-    "First time? Install the aichat client:",
+    `Set up the aichat client for ${url}:`,
     "  1. Ask the hub admin for your personal operator key; save it in a file, e.g. ~/aichat_key.",
-    ...(install.iap_audience ? ["  2. gcloud auth login   (as a member of the hub's IAP group)"] : []),
-    `  ${install.iap_audience ? 3 : 2}. git clone ${REPO_URL} && cd aichat`,
-    `     ./install-client.sh --url ${install.url}${iap} \\`,
-    "    --operator-key-file ~/aichat_key",
+    ...(aud ? ["     Also ask for an IAP key file; save it as ~/aichat-iap-key.json."] : []),
+    `  2. git clone ${REPO_URL} && cd aichat`,
+    `     ./install-client.sh --url ${url}${iap} \\`,
+    "       --operator-key-file ~/aichat_key",
+    ...(aud
+      ? [
+          "     (in the hub's IAP group instead: gcloud auth login, then " +
+            `--iap-service-account ${install.iap_service_account || "<service account>"})`,
+        ]
+      : []),
+    "  3. Check: aichat ops whoami",
   ].join("\n");
 }
 
