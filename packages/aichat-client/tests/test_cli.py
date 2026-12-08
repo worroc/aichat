@@ -912,3 +912,23 @@ def test_channel_unknown_profile_is_an_error(cli):
     result = pipe.next()["result"]
     assert result["isError"] is True and "ghost" in result["content"][0]["text"]
     pipe.close()
+
+
+def test_people_details_and_roles(cli, monkeypatch):
+    name = f"p{uuid.uuid4().hex[:8]}"
+    made = cli.json(
+        "ops", "people", "add", name, "--display-name", "Antonio Rossi", "--email", "toni@example.com",
+        "--operator-key", OP,
+    )
+    key = made["key"]
+    line = next(x for x in cli("ops", "people", "--operator-key", OP).stdout.splitlines() if x.startswith(name))
+    assert line == f"{name}  Antonio Rossi  <toni@example.com>  namespaces: 0"
+    cli("ops", "people", "edit", name, "--email", "", "--operator-key", key, code=5)  # not an admin yet
+    cli("ops", "people", "role", name, "admin", "on", "--operator-key", key, code=5)  # only the main key grants
+    assert "has the role admin" in cli("ops", "people", "role", name, "admin", "on", "--operator-key", OP).stdout
+    cli("ops", "people", "role", name, "audit", "on", "--operator-key", OP)
+    line = next(x for x in cli("ops", "people", "--operator-key", OP).stdout.splitlines() if x.startswith(name))
+    assert line.endswith("admin  audit  namespaces: 0")
+    edited = cli.json("ops", "people", "edit", "tester", "--display-name", "Test Person", "--operator-key", key)
+    assert edited["display_name"] == "Test Person"
+    cli("ops", "people", "edit", name, "--operator-key", key, code=1)  # nothing to change

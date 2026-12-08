@@ -17,7 +17,7 @@ import { NamespacesPage } from "./pages/NamespacesPage";
 import { PeoplePage } from "./pages/PeoplePage";
 
 /** The main key manages people only: no namespaces, no live stream. */
-function MainKeyApp({ onLogout }: { onLogout: () => void }) {
+function MainKeyApp({ me, onLogout }: { me: OperatorWhoAmI; onLogout: () => void }) {
   const route = useRoute();
   const people: Route = { page: "people" };
   return (
@@ -37,7 +37,7 @@ function MainKeyApp({ onLogout }: { onLogout: () => void }) {
         </button>
       </header>
       <div className="ns-layout no-sidebar">
-        <main className="content">{route.page === "audit" ? <AuditPage hub /> : <PeoplePage />}</main>
+        <main className="content">{route.page === "audit" ? <AuditPage hub /> : <PeoplePage me={me} />}</main>
       </div>
     </div>
   );
@@ -52,7 +52,14 @@ function TopLink({ route, current, children }: { route: Route; current: Route; c
   );
 }
 
-function PersonApp(props: { person: string; humanName: string; onChangeName: () => void; onLogout: () => void }) {
+function PersonApp(props: {
+  me: OperatorWhoAmI;
+  person: string;
+  humanName: string;
+  onChangeName: () => void;
+  onLogout: () => void;
+  onOwnKey: (key: string, keyName: string) => void;
+}) {
   const route = useRoute();
   const { globalVersion } = useLive();
   const invitations = useMyInvitations(globalVersion);
@@ -60,8 +67,9 @@ function PersonApp(props: { person: string; humanName: string; onChangeName: () 
   const page = () => {
     switch (route.page) {
       case "namespaces":
-      case "people":
         return <NamespacesPage />;
+      case "people":
+        return <PeoplePage me={props.me} onOwnKey={props.onOwnKey} />;
       case "invitations":
         return <InvitationsPage invitations={invitations} />;
       case "keys":
@@ -69,7 +77,7 @@ function PersonApp(props: { person: string; humanName: string; onChangeName: () 
       case "shared":
         return <SharedRoomsPage />;
       case "audit":
-        return <AuditPage />;
+        return <AuditPage peopleLog={!!props.me.audit} />;
       default:
         return null;
     }
@@ -94,6 +102,9 @@ function PersonApp(props: { person: string; humanName: string; onChangeName: () 
               {open}
             </span>
           )}
+        </TopLink>
+        <TopLink route={{ page: "people" }} current={route}>
+          People
         </TopLink>
         <TopLink route={{ page: "audit" }} current={route}>
           Audit
@@ -160,6 +171,13 @@ export function App() {
     }
   };
 
+  // An admin reset its own keys: the old key no longer works, so this tab moves to the new one.
+  const rekey = useCallback((value: string, keyName: string) => {
+    setOperatorKey(value);
+    setKey(value);
+    setMe((m) => m && { ...m, key: keyName });
+  }, []);
+
   // Clears only the in-memory name: the login page shows the saved one to edit.
   const changeName = useCallback(() => setName(null), []);
 
@@ -175,12 +193,19 @@ export function App() {
       </div>
     );
   }
-  if (key && me?.main) return <MainKeyApp onLogout={logout} />;
+  if (key && me?.main) return <MainKeyApp me={me} onLogout={logout} />;
   if (!key || !me || !name) return <Login initialKey={key} initialName={getHumanName()} onLogin={login} />;
 
   return (
     <LiveProvider operatorKey={key} onUnauthorized={logout}>
-      <PersonApp person={me.person ?? me.operator} humanName={name} onChangeName={changeName} onLogout={logout} />
+      <PersonApp
+        me={me}
+        person={me.person ?? me.operator}
+        humanName={name}
+        onChangeName={changeName}
+        onLogout={logout}
+        onOwnKey={rekey}
+      />
     </LiveProvider>
   );
 }

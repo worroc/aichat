@@ -167,6 +167,10 @@ ADDED_COLUMNS = (
     ("identities", "cwd", "TEXT"),
     ("identities", "command", "TEXT"),
     ("identities", "guest_of", "TEXT"),
+    ("people", "display_name", "TEXT NOT NULL DEFAULT ''"),
+    ("people", "email", "TEXT NOT NULL DEFAULT ''"),
+    ("people", "admin", "INTEGER NOT NULL DEFAULT 0"),
+    ("people", "audit", "INTEGER NOT NULL DEFAULT 0"),
     ("memberships", "joined_event", "INTEGER NOT NULL DEFAULT 0"),
     ("messages", "sender_machine", "TEXT"),
     ("messages", "metadata", "TEXT"),
@@ -1023,7 +1027,10 @@ class SqlitePeople:
 
     def _add(self, p: Person) -> None:
         try:
-            self._db.run("INSERT INTO people (name, created_at) VALUES (?, ?)", p.name, _ts(p.created_at))
+            self._db.run(
+                "INSERT INTO people (name, created_at, display_name, email, admin, audit) VALUES (?, ?, ?, ?, ?, ?)",
+                p.name, _ts(p.created_at), p.display_name, p.email, int(p.admin), int(p.audit),
+            )
         except sqlite3.IntegrityError:
             raise DomainError(ErrorCode.ALREADY_EXISTS, f"person {p.name!r} exists") from None
 
@@ -1035,12 +1042,26 @@ class SqlitePeople:
         rows = await self._db.call(self._db.all, "SELECT * FROM people ORDER BY name")
         return [_person(r) for r in rows]
 
+    async def replace(self, person: Person) -> None:
+        await self._db.call(self._replace, person)
+
+    def _replace(self, p: Person) -> None:
+        changed = self._db.run(
+            "UPDATE people SET display_name = ?, email = ?, admin = ?, audit = ? WHERE name = ?",
+            p.display_name, p.email, int(p.admin), int(p.audit), p.name,
+        )
+        if changed == 0:
+            raise not_found("person")
+
     async def delete(self, name: str) -> None:
         await self._db.call(self._db.run, "DELETE FROM people WHERE name = ?", name)
 
 
 def _person(row: sqlite3.Row) -> Person:
-    return Person(name=row["name"], created_at=_dt(row["created_at"]))
+    return Person(
+        name=row["name"], created_at=_dt(row["created_at"]), display_name=row["display_name"],
+        email=row["email"], admin=bool(row["admin"]), audit=bool(row["audit"]),
+    )
 
 
 class SqliteOperatorKeys:

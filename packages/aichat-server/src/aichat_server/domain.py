@@ -121,6 +121,10 @@ class Person:
 
     name: str
     created_at: datetime
+    display_name: str = ""
+    email: str = ""
+    admin: bool = False  # may add, edit, reset and remove people; only the main key grants it
+    audit: bool = False  # may read the people log; only the main key grants it (independent of admin)
 
 
 @dataclass(frozen=True, slots=True)

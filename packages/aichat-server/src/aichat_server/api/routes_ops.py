@@ -184,6 +184,18 @@ async def add_person(req: wire.CreatePersonRequest, op: OperatorCaller, services
     return await services.people.add_person(op, req)
 
 
+@router.patch("/people/{name}", response_model=wire.PersonOut)
+async def update_person(name: str, req: wire.UpdatePersonRequest, op: OperatorCaller, services: ServicesDep):
+    """Main key or an admin: change the display name and/or the email."""
+    return await services.people.update_person(op, name, req)
+
+
+@router.post("/people/{name}/roles", response_model=wire.PersonOut)
+async def set_roles(name: str, req: wire.SetRolesRequest, op: OperatorCaller, services: ServicesDep):
+    """Main key only: grant or revoke roles: admin (manage people), audit (read the people log)."""
+    return await services.people.set_roles(op, name, req)
+
+
 @router.get("/audit", response_model=list[wire.AuditOut])
 async def hub_audit(
     op: OperatorCaller,
@@ -192,7 +204,8 @@ async def hub_audit(
     since: datetime | None = None,
     until: datetime | None = None,
 ):
-    """Main key only: its own log (people added, reset, removed; migration commands)."""
+    """Main key, or a person with the audit role: the people log (added, edited, reset, removed,
+    roles; migration commands)."""
     return await services.people.hub_audit(op, limit, since, until)
 
 
@@ -200,7 +213,7 @@ async def hub_audit(
 async def reset_person_keys(
     name: str, op: OperatorCaller, services: ServicesDep, req: wire.ResetPersonKeysRequest | None = None
 ):
-    """Main key only: replace all keys of a person with one new key (shown once)."""
+    """Main key or an admin (own keys too): replace all keys of a person with one new key (shown once)."""
     return await services.people.reset_person_keys(op, name, req or wire.ResetPersonKeysRequest())
 
 

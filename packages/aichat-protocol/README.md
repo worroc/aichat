@@ -47,11 +47,14 @@ Every error has this shape:
 
 ## People, keys and invitations (operator API)
 
-- `PersonOut`, `CreatePersonRequest {name, key_name}`, `CreatePersonResponse
-  {name, key_name, key}`; `KeyOut {name, created_at}`, `CreateKeyRequest
+- `PersonOut {name, display_name, email, admin, audit, namespaces}`,
+  `CreatePersonRequest {name, key_name, display_name, email}`,
+  `UpdatePersonRequest {display_name?, email?}`, `SetRolesRequest {admin?, audit?}`,
+  `CreatePersonResponse {name, key_name, key}`; `KeyOut {name, created_at}`, `CreateKeyRequest
   {name}`, `CreateKeyResponse {name, key}`. A key is shown only in the create
   response. `PERSON_NAME_PATTERN` / `KEY_NAME_PATTERN`.
-- `OperatorWhoAmI {operator, main, person, key}`.
+- `OperatorWhoAmI {operator, main, person, key, admin, audit}`.
+- `DISPLAY_NAME_MAX`, `EMAIL_MAX`, `EMAIL_PATTERN` (a simple check; `""` clears).
 - `CreateInvitationRequest {person, room, agent_name?, message?}` (message at
   most `INVITATION_MESSAGE_MAX`), `InvitationOut` (owner and admin agent view:
   no namespace title or handle), `MyInvitationOut` (the invited person: plus

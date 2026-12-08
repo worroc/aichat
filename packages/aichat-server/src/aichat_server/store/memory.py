@@ -489,6 +489,11 @@ class MemoryPeople:
     async def list(self) -> list[Person]:
         return sorted(self._items.values(), key=lambda p: p.name)
 
+    async def replace(self, person: Person) -> None:
+        if person.name not in self._items:
+            raise not_found("person")
+        self._items[person.name] = person
+
     async def delete(self, name: str) -> None:
         self._items.pop(name, None)
 

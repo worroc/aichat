@@ -62,6 +62,7 @@ NS_EXEMPT = frozenset(
         ("people", "add"),
         ("people", "get"),
         ("people", "list"),
+        ("people", "replace"),
         ("people", "delete"),
         ("operator_keys", "add"),
         ("operator_keys", "find"),
@@ -171,6 +172,7 @@ class PersonRepo(Protocol):
     async def add(self, person: Person) -> None: ...  # raises already_exists
     async def get(self, name: str) -> Person | None: ...
     async def list(self) -> list[Person]: ...  # sorted by name
+    async def replace(self, person: Person) -> None: ...  # raises not_found
     async def delete(self, name: str) -> None: ...  # the person only, not the keys
 
 

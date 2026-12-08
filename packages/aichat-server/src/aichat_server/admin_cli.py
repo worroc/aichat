@@ -19,7 +19,7 @@ from .notify import MemoryNotifier
 from .service import Services, build_services
 from .service.context import now
 from .service.namespaces import resolve
-from .service.people import check_name, check_person_name
+from .service.people import check_display_name, check_email, check_name, check_person_name
 from .store import keeps_data, make_store
 
 CLI_ACTOR = "server-cli"  # who did it, in the audit logs
@@ -37,10 +37,21 @@ def add_parsers(sub) -> None:
 def _person_parser(sub) -> None:
     text = "manage people (operator accounts) and their keys in the hub's store"
     cmd = sub.add_parser("person", help=text, description=text)
-    ops = cmd.add_subparsers(dest="person_action", metavar="{add,list,reset,remove,import-legacy}", required=True)
+    metavar = "{add,list,edit,role,reset,remove,import-legacy}"
+    ops = cmd.add_subparsers(dest="person_action", metavar=metavar, required=True)
     add = ops.add_parser("add", help="add a person with one key; prints the key once")
     add.add_argument("name")
     add.add_argument("--key-name", default="default", help="the key's name, e.g. laptop (default: default)")
+    add.add_argument("--display-name", default="", help='e.g. "Antonio Rossi"')
+    add.add_argument("--email", default="", help="for notifications")
+    edit = ops.add_parser("edit", help="change the display name and/or the email of a person")
+    edit.add_argument("name")
+    edit.add_argument("--display-name", default=None)
+    edit.add_argument("--email", default=None, help='"" clears it')
+    role = ops.add_parser("role", help="grant or revoke a role: admin (manages people), audit (reads the people log)")
+    role.add_argument("name")
+    role.add_argument("role", choices=["admin", "audit"])
+    role.add_argument("state", choices=["on", "off"])
     ops.add_parser("list", help="show the people and the names of their keys")
     reset = ops.add_parser("reset", help="delete all keys of a person and make one new key; prints it once")
     reset.add_argument("name")
@@ -64,7 +75,10 @@ def _namespace_parser(sub) -> None:
 
 
 def run_person(args: argparse.Namespace) -> None:
-    actions = {"add": _add, "list": _list, "reset": _reset, "remove": _remove, "import-legacy": _import_legacy}
+    actions = {
+        "add": _add, "list": _list, "edit": _edit, "role": _role, "reset": _reset, "remove": _remove,
+        "import-legacy": _import_legacy,
+    }
     _run("person", lambda services: actions[args.person_action](services, args))
 
 
@@ -95,9 +109,34 @@ async def _with_services(action: Callable[[Services], Awaitable[None]]) -> None:
 
 async def _add(services: Services, args: argparse.Namespace) -> None:
     name, key_name = check_person_name(args.name), check_name(args.key_name, "key name")
-    key = await services.people.create(name, key_name, CLI_ACTOR)
+    person = Person(
+        name=name, created_at=now(), display_name=check_display_name(args.display_name),
+        email=check_email(args.email),
+    )
+    key = await services.people.create(person, key_name, CLI_ACTOR)
     print(f"operator key {key_name!r} of {name} (shown once; give it over a private channel):\n{key}")
     print("they put it in ~/.config/aichat/operator_key or $AICHAT_OPERATOR_KEY; the hub keeps only its hash")
+
+
+async def _edit(services: Services, args: argparse.Namespace) -> None:
+    changes = {}
+    if args.display_name is not None:
+        changes["display_name"] = check_display_name(args.display_name)
+    if args.email is not None:
+        changes["email"] = check_email(args.email)
+    if not changes:
+        raise CliError("nothing to change: give --display-name and/or --email")
+    person = await services.people.update(args.name, changes, CLI_ACTOR)
+    print(f"{person.name}: {person.display_name or '-'} <{person.email or '-'}>")
+
+
+ROLE_TEXT = {"admin": "admin (manages people)", "audit": "audit (reads the people log)"}
+
+
+async def _role(services: Services, args: argparse.Namespace) -> None:
+    person = await services.people.grant_roles(args.name, {args.role: args.state == "on"}, CLI_ACTOR)
+    has = "has" if getattr(person, args.role) else "does not have"
+    print(f"{person.name} {has} the role {ROLE_TEXT[args.role]}")
 
 
 async def _reset(services: Services, args: argparse.Namespace) -> None:
@@ -112,7 +151,10 @@ async def _list(services: Services, _: argparse.Namespace) -> None:
     counts = await services.people.owned_counts()
     for person in await store.people.list():
         keys = ", ".join(k.name for k in await store.operator_keys.list_for(person.name))
-        print(f"{person.name}  keys: {keys or '-'}  namespaces: {counts.get(person.name, 0)}")
+        about = " ".join(x for x in (person.display_name, f"<{person.email}>" if person.email else "") if x)
+        admin = "".join(f"  {role}" for role in ("admin", "audit") if getattr(person, role))
+        about = f"  {about}" if about else ""
+        print(f"{person.name}{admin}{about}  keys: {keys or '-'}  namespaces: {counts.get(person.name, 0)}")
 
 
 async def _remove(services: Services, args: argparse.Namespace) -> None:

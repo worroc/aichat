@@ -332,10 +332,16 @@ export const opsApi = {
   /** Owner: a human named `name`. Guest: the hub picks the name of your guest seat. */
   createHuman: (ns: string, name: string) => ops<HumanResponse>("POST", `/ns/${seg(ns)}/humans`, { name }),
   whoami: () => ops<OperatorWhoAmI>("GET", "/whoami"),
-  // People: any key lists names; only the main key adds or removes people.
+  // People: any key lists them; the main key and admins add, edit, reset and remove people.
   people: () => ops<PersonOut[]>("GET", "/people"),
-  addPerson: (name: string, key_name = "default") => ops<CreatePersonResponse>("POST", "/people", { name, key_name }),
-  // Main key only: all old keys of the person stop; one new key, shown once. Namespaces stay.
+  addPerson: (body: { name: string; key_name?: string; display_name?: string; email?: string }) =>
+    ops<CreatePersonResponse>("POST", "/people", body),
+  updatePerson: (name: string, changes: { display_name?: string; email?: string }) =>
+    ops<PersonOut>("PATCH", `/people/${seg(name)}`, changes),
+  // Main key only: grant or revoke roles; only the roles given change. The two are independent.
+  setRoles: (name: string, roles: Partial<Record<PersonRole, boolean>>) =>
+    ops<PersonOut>("POST", `/people/${seg(name)}/roles`, roles),
+  // Main key or an admin (own keys too): all old keys stop; one new key, shown once. Namespaces stay.
   resetPerson: (name: string, key_name = "default") =>
     ops<CreatePersonResponse>("POST", `/people/${seg(name)}/reset`, { key_name }),
   removePerson: (name: string) => ops<{ deleted: string }>("DELETE", `/people/${seg(name)}`),
@@ -345,11 +351,13 @@ export const opsApi = {
   removeKey: (name: string) => ops<{ deleted: string }>("DELETE", `/me/keys/${seg(name)}`),
   // Invitations of one of your namespaces (owner).
   invitations: (ns: string) => ops<InvitationOut[]>("GET", `/namespaces/${seg(ns)}/invitations`),
-  invite: (ns: string, req: CreateInvitationRequest) => ops<InvitationOut>("POST", `/namespaces/${seg(ns)}/invitations`, req),
+  invite: (ns: string, req: CreateInvitationRequest) =>
+    ops<InvitationOut>("POST", `/namespaces/${seg(ns)}/invitations`, req),
   cancelInvitation: (ns: string, id: string) =>
     ops<InvitationOut>("DELETE", `/namespaces/${seg(ns)}/invitations/${seg(id)}`),
   // Invitations to you, and namespaces shared with you.
-  myInvitations: (all = false) => ops<MyInvitationOut[]>("GET", `/me/invitations${query({ all: all ? 1 : undefined })}`),
+  myInvitations: (all = false) =>
+    ops<MyInvitationOut[]>("GET", `/me/invitations${query({ all: all ? 1 : undefined })}`),
   // One more of my agents in a room already shared with me (no invitation); join code once.
   addGuestAgent: (ns: string, room: string, name: string) =>
     ops<AcceptInvitationResponse>("POST", `/me/shared/${seg(ns)}/agents`, { room, name }),
@@ -368,11 +376,20 @@ export interface OperatorWhoAmI {
   main: boolean;
   person: string | null;
   key: string | null; // the key's name
+  admin?: boolean; // the main key, or a person who manages people
+  audit?: boolean; // the main key, or a person who reads the people log
 }
+
+/** admin: adds, edits, resets and removes people. audit: reads the people log. */
+export type PersonRole = "admin" | "audit";
 
 export interface PersonOut {
   name: string;
-  namespaces?: number | null; // main key only: how many it owns
+  display_name?: string;
+  email?: string;
+  admin?: boolean;
+  audit?: boolean;
+  namespaces?: number | null; // main key and admins only: how many it owns
 }
 
 export interface CreatePersonResponse {
@@ -452,7 +469,7 @@ export function setHumanUnauthorizedHandler(handler: (token: string) => void): v
 
 export function humanApi(token: string) {
   const auth = { Authorization: `Bearer ${token}` };
-  const call = async <T,>(method: string, path: string, body?: unknown): Promise<T> => {
+  const call = async <T>(method: string, path: string, body?: unknown): Promise<T> => {
     try {
       return await request<T>(method, path, auth, body);
     } catch (exc) {
@@ -461,7 +478,8 @@ export function humanApi(token: string) {
     }
   };
   return {
-    postRoom: (room: string, req: PostMessageRequest) => call<PostResponse>("POST", `/rooms/${seg(room)}/messages`, req),
+    postRoom: (room: string, req: PostMessageRequest) =>
+      call<PostResponse>("POST", `/rooms/${seg(room)}/messages`, req),
     postDm: (peer: string, req: PostMessageRequest) => call<PostResponse>("POST", `/dm/${seg(peer)}`, req),
     pin: (messageId: string, pinned: boolean) => call<MessageOut>("PUT", `/messages/${seg(messageId)}/pin`, { pinned }),
     answer: (questionId: string, text: string) =>

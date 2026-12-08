@@ -78,7 +78,19 @@ class Operator:
     main: bool
     key: str = ""  # the name of the person's key that was used; "" for the main key
     key_hash: str = field(default="", repr=False)  # to re-check the key during a long stream
+    admin: bool = False  # a person with admin rights (read from the store on each request)
+    audit: bool = False  # a person with the audit role (read from the store on each request)
 
     @property
     def person(self) -> str | None:
         return None if self.main else self.name
+
+    @property
+    def manages_people(self) -> bool:
+        """The main key and admin persons add, edit, reset and remove people."""
+        return self.main or self.admin
+
+    @property
+    def reads_people_log(self) -> bool:
+        """The main key and persons with the audit role read the people log."""
+        return self.main or self.audit

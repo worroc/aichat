@@ -1,8 +1,9 @@
 """People, keys, invitations and shared rooms.
 
-- `aichat ops people|keys|whoami`: accounts. The main key manages people; a person manages its own keys.
+- `aichat ops people|keys|whoami`: accounts. The main key and admins manage people; a person
+  manages its own keys. Only the main key grants roles (admin, audit).
 - `aichat ops share|invitations`: the owner invites another person to a room of a namespace.
-- `aichat share`: the same, by an admin agent of the namespace (its token).
+- `aichat share`: invite, by the main (admin) agent of the namespace (its token).
 - `aichat invitations`: the invited person's inbox: accept (get a join code), decline, leave.
 """
 
@@ -25,7 +26,7 @@ AgentOpt = Annotated[
 ]
 MessageOpt = Annotated[str, typer.Option("--message", help="a short note for the person (max 500)")]
 
-people_app = typer.Typer(help="People (operator accounts). The main key adds and removes them.")
+people_app = typer.Typer(help="People (operator accounts). The main key and admins manage them.")
 keys_app = typer.Typer(help="Your own operator keys (a person's key).")
 ops_invitations_app = typer.Typer(help="Invitations to the rooms of one of your namespaces.")
 invitations_app = typer.Typer(
@@ -39,12 +40,27 @@ invitations_app = typer.Typer(
 @people_app.callback(invoke_without_command=True)
 @guarded
 def people_list(ctx: typer.Context, operator_key: OperatorKey = None) -> None:
-    """List people (names only)."""
+    """List people: name, display name, email (and namespaces, for the main key and admins)."""
     if ctx.invoked_subcommand:
         return
     o = opts(ctx)
     data = operator_client(o, operator_key).get("/ops/people")
-    emit(o, data, "\n".join(p["name"] for p in data) or "(nobody)")
+    emit(o, data, "\n".join(person_line(p) for p in data) or "(nobody)")
+
+
+def person_line(p: dict[str, Any]) -> str:
+    """``toni  Antonio Rossi  <toni@x.io>  admin  audit  namespaces: 2``; old hubs send only the name."""
+    parts = [p["name"], p.get("display_name") or ""]
+    if p.get("email"):
+        parts.append(f"<{p['email']}>")
+    parts += [role for role in ("admin", "audit") if p.get(role)]
+    if p.get("namespaces") is not None:
+        parts.append(f"namespaces: {p['namespaces']}")
+    return "  ".join(x for x in parts if x)
+
+
+DisplayNameOpt = Annotated[str | None, typer.Option("--display-name", help='e.g. "Antonio Rossi"')]
+EmailOpt = Annotated[str | None, typer.Option("--email", help='for notifications; "" clears it')]
 
 
 @people_app.command("add")
@@ -53,12 +69,52 @@ def people_add(
     ctx: typer.Context,
     name: Annotated[str, typer.Argument(help="person name, e.g. ari")],
     key_name: Annotated[str, typer.Option("--key-name", help="name of the first key")] = "default",
+    display_name: DisplayNameOpt = None,
+    email: EmailOpt = None,
     operator_key: OperatorKey = None,
 ) -> None:
-    """Add a person (main key only); print the person's first key once."""
+    """Add a person (main key or an admin); print the person's first key once."""
     o = opts(ctx)
-    data = operator_client(o, operator_key).post("/ops/people", {"name": name, "key_name": key_name})
+    body = {"name": name, "key_name": key_name, "display_name": display_name or "", "email": email or ""}
+    data = operator_client(o, operator_key).post("/ops/people", body)
     emit(o, data, _secret_text(f"person {data['name']}, key {data['key_name']}", data["key"]))
+
+
+@people_app.command("edit")
+@guarded
+def people_edit(
+    ctx: typer.Context,
+    name: Annotated[str, typer.Argument()],
+    display_name: DisplayNameOpt = None,
+    email: EmailOpt = None,
+    operator_key: OperatorKey = None,
+) -> None:
+    """Change a person's display name and/or email (main key or an admin)."""
+    changes = {k: v for k, v in {"display_name": display_name, "email": email}.items() if v is not None}
+    if not changes:
+        fail("nothing to change: give --display-name and/or --email")
+    o = opts(ctx)
+    data = operator_client(o, operator_key).patch(f"/ops/people/{name}", changes)
+    emit(o, data, person_line(data))
+
+
+@people_app.command("role")
+@guarded
+def people_role(
+    ctx: typer.Context,
+    name: Annotated[str, typer.Argument()],
+    role: Annotated[str, typer.Argument(help="admin (manages people) | audit (reads the people log)")],
+    state: Annotated[str, typer.Argument(help="on | off")],
+    operator_key: OperatorKey = None,
+) -> None:
+    """Grant (on) or revoke (off) a role (main key only). The two roles are independent."""
+    if role not in {"admin", "audit"}:
+        fail("role must be admin or audit")
+    if state not in {"on", "off"}:
+        fail("state must be on or off")
+    o = opts(ctx)
+    data = operator_client(o, operator_key).post(f"/ops/people/{name}/roles", {role: state == "on"})
+    emit(o, data, f"{data['name']} {'has' if data[role] else 'does not have'} the role {role}")
 
 
 @people_app.command("reset")
@@ -70,7 +126,7 @@ def people_reset(
     yes: Annotated[bool, typer.Option("--yes", "-y", help="do not ask for confirmation")] = False,
     operator_key: OperatorKey = None,
 ) -> None:
-    """Reset a person's keys (main key only): all old keys stop, one new key is printed once."""
+    """Reset a person's keys (main key or an admin): all old keys stop, one new key is printed once."""
     if not yes:
         typer.confirm(f"delete all keys of {name} and make a new one? Its namespaces stay.", abort=True)
     o = opts(ctx)
@@ -99,7 +155,7 @@ def people_rm(
     yes: Annotated[bool, typer.Option("--yes", "-y", help="do not ask for confirmation")] = False,
     operator_key: OperatorKey = None,
 ) -> None:
-    """Remove a person (main key only), with all its keys and ALL namespaces it owns."""
+    """Remove a person (main key or an admin), with all its keys and ALL namespaces it owns."""
     o = opts(ctx)
     client = operator_client(o, operator_key)
     if not yes:

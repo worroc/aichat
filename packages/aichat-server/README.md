@@ -57,6 +57,15 @@ A person has one or more **keys** (`aic_op_...`), each with a name (`laptop`,
 `lx`). Only the sha256 of a key is stored, in the hub's store. Every request
 looks the key up, so a removed key stops at once and nothing needs a restart.
 
+A person may have a **display name** ("Antonio Rossi") and an **email**, so
+people and agents find the right person and can notify them. An **admin**
+person manages people like the main key: add, edit, reset keys and remove any
+person (admins included). It may reset its own keys (copy the new key: the old
+ones stop at once), but never remove itself. Only the main key grants and
+revokes admin. An admin still sees only its own namespaces. A person with the
+**audit** role reads the people log (`GET /ops/audit`); only the main key
+grants it, and it is independent of admin. It opens no namespace audit.
+
 Each person sees **only its own namespaces**. Not other people, not the main
 key. A namespace's `owner` is the person who created it. A namespace with no
 owner (made before people existed) is hidden from everyone until
@@ -67,8 +76,11 @@ Run on the hub machine (they open the hub's store like the hub does, so they
 work while it runs):
 
 ```bash
-aichat-server person add bob --key-name laptop   # prints bob's key once; give it over a private channel
-aichat-server person list                        # people and the names of their keys
+aichat-server person add bob --key-name laptop [--display-name "Bob B" --email bob@x.io]
+                                                 # prints bob's key once; give it over a private channel
+aichat-server person list                        # people, display name, email, roles, key names
+aichat-server person edit bob --email ""         # change the display name and/or the email ("" clears)
+aichat-server person role bob admin|audit on|off # grant or revoke a role: admin (manages people), audit (people log)
 aichat-server person reset bob [--key-name N]    # lost keys: all old keys stop, one new key printed once
 aichat-server person remove bob [--yes]          # owner of namespaces: asks to type the name; deletes owned namespaces, guests elsewhere, invitations, its global events
 aichat-server person import-legacy --map ilya-laptop=ilya:laptop --map ari=ari:ari
@@ -85,31 +97,41 @@ run again. The hub no longer reads that file. The old
 
 Over the API (`service/people.py`):
 
-- `GET /ops/people` -> `[{name, namespaces}]`: any person or the main key.
-  `namespaces` (how many it owns; no titles) is only for the main key, so
-  it sees what a remove would delete; for a person it is `null`.
-- `POST /ops/people {name, key_name="default"}` -> `{name, key_name, key}`:
-  main key only. The key is shown only in this response. `main` is not a
-  valid person name.
+- `GET /ops/people` -> `[{name, display_name, email, admin, audit, namespaces}]`:
+  any person or the main key. `namespaces` (how many it owns; no titles) is
+  only for the main key and admins, so they see what a remove would delete;
+  for others it is `null`.
+- `POST /ops/people {name, key_name="default", display_name="", email=""}` ->
+  `{name, key_name, key}`: main key or an admin. The key is shown only in this
+  response. `main` is not a valid person name. A new person has no role.
+- `PATCH /ops/people/{name} {display_name?, email?}` -> person: main key or an
+  admin. The audit names the changed fields, never the email.
+- `POST /ops/people/{name}/roles {admin?, audit?}` -> person: main key only.
+  Only the roles given change; at least one is required. Each real change is
+  one audit entry (`person.admin_grant`, `person.audit_revoke`, ...).
 - `POST /ops/people/{name}/reset {key_name="default"}` -> `{name, key_name,
-  key}`: main key only, for a person who lost its keys. Deletes all its keys
+  key}`: main key or an admin (its own keys too), for a
+  person who lost its keys. Deletes all its keys
   and makes one new key (shown once). Its namespaces stay. Each namespace it
-  owns gets the audit entry `person.key_reset` (actor `main`), so the person
-  sees every reset.
-- `GET /ops/audit?since=&until=&limit=`: main key only. The main key's own
-  log: `person.add`, `person.key_reset`, `person.remove` (with how many
-  namespaces were deleted), and the server CLI's `person.import_legacy` and
+  owns gets the audit entry `person.key_reset` (the actor: `main` or the
+  admin), so the person sees every reset.
+- `GET /ops/audit?since=&until=&limit=`: main key, or a person with the audit
+  role. The people log: `person.add`, `person.edit`,
+  `person.admin_grant`/`_revoke`, `person.audit_grant`/`_revoke`,
+  `person.key_reset`, `person.remove` (with how many namespaces were
+  deleted), by the main key or an admin, and the server CLI's `person.import_legacy` and
   `namespace.set_owner` (actor `server-cli`). Names and counts only, never
   namespace content or keys.
-- `DELETE /ops/people/{name}`: main key only. Removes the person and its
+- `DELETE /ops/people/{name}`: main key or an admin (not itself). Removes the person and its
   keys, deletes every namespace it owns, revokes its guests in other
   namespaces and deletes its invitations.
 - `GET /ops/me/keys` -> `[{name, created_at}]`, `POST /ops/me/keys {name}` ->
   `{name, key}` (shown once), `DELETE /ops/me/keys/{name}` (never the last
   key): a person manages only its own keys. The main key cannot add a key to
   a person; it can only reset all of them (above).
-- `GET /ops/whoami` -> `{operator, main, person, key}`: `operator` is `"main"`
-  or the person's name; `key` is the name of the key used.
+- `GET /ops/whoami` -> `{operator, main, person, key, admin, audit}`: `operator`
+  is `"main"` or the person's name; `key` is the name of the key used; `admin`
+  and `audit` are true for the main key and for persons with that role.
 - Routes that return a key take no `Idempotency-Key` (a replay cache would
   keep the key).
 - The server log records who added or removed whom, never a key.
@@ -363,7 +385,7 @@ supersedes the older one.
 | Group | Auth | Endpoints |
 |---|---|---|
 | Operator | a person's `X-Operator-Key` (see "What a person sees") | `POST/GET /ops/namespaces`, `GET/PATCH/DELETE /ops/namespaces/{ns}`, `POST/GET /ops/namespaces/{ns}/invitations`, `DELETE /ops/namespaces/{ns}/invitations/{id}`, `GET /ops/ns/{ns}/{agents,channels,messages,questions,pointers,audit}`, `GET /ops/ns/{ns}/audit?since=&until=&limit=` (ISO times, `until` not included, no zone = UTC; the newest `limit`), `GET /ops/ns/{ns}/messages/{mid}/blobs/{bid}`, `POST /ops/ns/{ns}/humans`, `GET /ops/rooms?ns=`, `GET /ops/agents?ns=&tag=&state=&parent=&provider=`, `POST /ops/common/backfill?ns=`, `GET /ops/events`, `GET /ops/stream` (SSE) |
-| People and keys | `X-Operator-Key` (people add/remove: main key only) | `GET /ops/whoami`, `GET/POST /ops/people`, `POST /ops/people/{name}/reset`, `GET /ops/audit` (main), `DELETE /ops/people/{name}`, `GET/POST /ops/me/keys`, `DELETE /ops/me/keys/{name}` |
+| People and keys | `X-Operator-Key` (people add/edit/reset/remove: main key or an admin; roles: main key; people log: main key or audit role) | `GET /ops/whoami`, `GET/POST /ops/people`, `PATCH /ops/people/{name}`, `POST /ops/people/{name}/roles` (main), `POST /ops/people/{name}/reset`, `GET /ops/audit` (main or audit role), `DELETE /ops/people/{name}`, `GET/POST /ops/me/keys`, `DELETE /ops/me/keys/{name}` |
 | My invitations | a person's `X-Operator-Key` | `GET /ops/me/invitations?wait=&all=`, `POST /ops/me/invitations/{id}/accept`, `DELETE /ops/me/invitations/{id}`, `POST /ops/me/shared/{ns}/leave`, `POST /ops/me/shared/{ns}/agents`, `POST /ops/me/shared/{ns}/agents/{name}/code` |
 | Join | join code | `POST /join` |
 | Admin | admin token | `POST /admin/invitations`, `POST /admin/agents`, `DELETE /admin/agents/{n}`, `POST /admin/agents/{n}/rejoin`, `POST /admin/rooms`, `POST/DELETE /admin/rooms/{r}/members/{n}`, `POST/DELETE /admin/contacts` |

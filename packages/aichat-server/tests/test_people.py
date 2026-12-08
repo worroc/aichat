@@ -77,9 +77,9 @@ async def test_main_key_has_no_keys_and_cannot_add_one(client):
 
 async def test_whoami(hub, client):
     resp = await client.get("/ops/whoami", headers=MAIN)
-    assert resp.json() == {"operator": "main", "main": True, "person": None, "key": None}
+    assert resp.json() == {"operator": "main", "main": True, "person": None, "key": None, "admin": True, "audit": True}
     resp = await client.get("/ops/whoami", headers=hub.op)
-    assert resp.json() == {"operator": "tester", "main": False, "person": "tester", "key": "default"}
+    assert resp.json() == {"operator": "tester", "main": False, "person": "tester", "key": "default", "admin": False, "audit": False}
     assert (await client.get("/ops/whoami", headers={"X-Operator-Key": "wrong"})).status_code == 401
     assert (await client.get("/ops/whoami")).status_code == 401
 
@@ -249,3 +249,99 @@ async def test_main_key_has_its_own_audit(hub, client):
     future = await client.get("/ops/audit", params={"since": "2999-01-01T00:00:00"}, headers=MAIN)
     assert future.json() == []
     assert code_of(await client.get("/ops/ns/hub/audit", headers=hub.op)) == "not_found"
+
+
+# --- admin persons, display name, email, the agents' people list ---------------------------
+
+
+async def _make_admin(client, name: str, on: bool = True, role: str = "admin") -> None:
+    resp = await client.post(f"/ops/people/{name}/roles", json={role: on}, headers=MAIN)
+    assert resp.status_code == 200 and resp.json()[role] is on
+
+
+async def test_admin_person_manages_people(hub, client):
+    await _make_admin(client, "tester")
+    assert (await client.get("/ops/whoami", headers=hub.op)).json()["admin"] is True
+    body = {"name": "toni", "display_name": "Antonio  Rossi", "email": "toni@example.com"}
+    toni = (await client.post("/ops/people", json=body, headers=hub.op)).json()
+    toni_key = {"X-Operator-Key": toni["key"]}
+    await hub.namespace(op=toni_key)
+    listed = {p["name"]: p for p in (await client.get("/ops/people", headers=hub.op)).json()}
+    assert listed["toni"] == {
+        "name": "toni", "display_name": "Antonio Rossi", "email": "toni@example.com", "admin": False,
+        "audit": False, "namespaces": 1,
+    }
+    seen_by_toni = {p["name"]: p for p in (await client.get("/ops/people", headers=toni_key)).json()}
+    assert seen_by_toni["toni"]["namespaces"] is None and seen_by_toni["toni"]["email"] == "toni@example.com"
+    assert code_of(await client.patch("/ops/people/toni", json={}, headers=hub.op)) == "invalid"
+    resp = await client.patch("/ops/people/toni", json={"email": ""}, headers=hub.op)
+    assert resp.json()["email"] == "" and resp.json()["display_name"] == "Antonio Rossi"
+    reset = await client.post("/ops/people/toni/reset", json={}, headers=hub.op)
+    assert reset.status_code == 200 and (await client.get("/ops/whoami", headers=toni_key)).status_code == 401
+    assert (await client.delete("/ops/people/toni", headers=hub.op)).status_code == 200
+    audit = (await client.get("/ops/audit", headers=MAIN)).json()
+    mine = [(r["actor"], r["action"]) for r in audit if r["target"] == "toni"]
+    assert ("tester", "person.add") in mine and ("tester", "person.edit") in mine
+    assert ("tester", "person.key_reset") in mine and ("tester", "person.remove") in mine
+    assert all("example.com" not in r["detail"] for r in audit)
+
+
+async def test_admin_resets_itself_but_never_removes_itself(hub, client):
+    await _make_admin(client, "tester")
+    ari = await hub.person("ari")
+    await _make_admin(client, "ari")
+    resp = await client.delete("/ops/people/tester", headers=hub.op)
+    assert resp.status_code == 403 and code_of(resp) == "forbidden"
+    resp = await client.post("/ops/people/tester/reset", json={"key_name": "new"}, headers=hub.op)
+    assert resp.status_code == 200
+    new = {"X-Operator-Key": resp.json()["key"]}
+    assert (await client.get("/ops/whoami", headers=hub.op)).status_code == 401
+    assert (await client.post("/ops/people/tester/reset", json={}, headers=ari)).status_code == 200
+    assert (await client.get("/ops/whoami", headers=new)).status_code == 401
+
+
+async def test_only_the_main_key_grants_admin(hub, client):
+    ari = await hub.person("ari")
+    await _make_admin(client, "tester")
+    for caller in (hub.op, ari):
+        resp = await client.post("/ops/people/ari/roles", json={"admin": True}, headers=caller)
+        assert resp.status_code == 403 and code_of(resp) == "forbidden"
+    resp = await client.post("/ops/people", json={"name": "eve"}, headers=ari)
+    assert code_of(resp) == "forbidden"
+    await _make_admin(client, "tester", on=False)  # takes effect on the next request
+    resp = await client.post("/ops/people", json={"name": "eve"}, headers=hub.op)
+    assert code_of(resp) == "forbidden"
+    assert code_of(await client.post("/ops/people/nobody/roles", json={"admin": True}, headers=MAIN)) == "not_found"
+    assert code_of(await client.post("/ops/people/ari/roles", json={}, headers=MAIN)) == "invalid"
+
+
+async def test_audit_role_reads_the_people_log_and_is_independent_of_admin(hub, client):
+    assert code_of(await client.get("/ops/audit", headers=hub.op)) == "forbidden"
+    await _make_admin(client, "tester", role="audit")
+    rows = (await client.get("/ops/audit", headers=hub.op)).json()
+    assert ("main", "person.audit_grant", "tester") in [(r["actor"], r["action"], r["target"]) for r in rows]
+    me = (await client.get("/ops/whoami", headers=hub.op)).json()
+    assert me["audit"] is True and me["admin"] is False
+    assert code_of(await client.post("/ops/people", json={"name": "eve"}, headers=hub.op)) == "forbidden"
+    await _make_admin(client, "tester")  # admin on: audit stays
+    await _make_admin(client, "tester", on=False, role="audit")
+    assert code_of(await client.get("/ops/audit", headers=hub.op)) == "forbidden"
+    assert (await client.post("/ops/people", json={"name": "eve"}, headers=hub.op)).status_code == 200
+    resp = await client.post("/ops/people/tester/roles", json={"admin": True, "audit": False}, headers=MAIN)
+    assert resp.json()["admin"] is True  # nothing changed: no new audit entries
+    actions = [r["action"] for r in (await client.get("/ops/audit", headers=MAIN)).json()]
+    assert actions.count("person.admin_grant") == 1 and actions.count("person.audit_revoke") == 1
+
+
+async def test_a_new_person_is_never_an_admin(hub, client):
+    await _make_admin(client, "tester")
+    resp = await client.post("/ops/people", json={"name": "eve", "admin": True, "audit": True}, headers=hub.op)
+    assert resp.status_code == 200
+    eve = {p["name"]: p for p in (await client.get("/ops/people", headers=MAIN)).json()}["eve"]
+    assert eve["admin"] is False and eve["audit"] is False
+
+
+@pytest.mark.parametrize("body", [{"email": "no-at-sign"}, {"email": "a b@x.io"}, {"display_name": "x" * 65}])
+async def test_bad_email_or_display_name(client, body):
+    resp = await client.post("/ops/people", json={"name": "eve", **body}, headers=MAIN)
+    assert resp.status_code == 422 and code_of(resp) == "invalid"

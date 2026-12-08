@@ -83,11 +83,17 @@ loads `index.html`; a path URL like `/rooms/x` would go to the API instead.
   its pinned messages (among the loaded ones) in a strip above all messages.
 - **Sign in** checks the key with `GET /ops/whoami`, also for a key kept from
   an earlier visit.
-- **Main key → People only** (`#/` shows only this page): lists people
-  (`GET /ops/people`), adds one (`POST /ops/people`; the first key is shown
-  once, with a copy button) and removes one after a confirm that says their
-  namespaces are deleted too (`DELETE /ops/people/{name}`). The main key sees
-  no namespace and gets no live events.
+- **Main key → People and Audit**: lists people (`GET /ops/people`: name,
+  display name, email, namespaces, admin, audit), adds one (`POST /ops/people`; the
+  first key is shown once, with a copy button), edits display name and email
+  (`PATCH`), ticks **admin** and **audit** (`POST /ops/people/{name}/roles`), resets keys
+  and removes one after a confirm that says their namespaces are deleted too
+  (`DELETE /ops/people/{name}`). The main key sees no namespace and gets no
+  live events.
+- **People tab of a person** (`#/people`): the same list, read only. An admin
+  person also adds, edits, resets and removes people (it may reset its own
+  keys, never remove itself), but cannot tick roles. A person with the
+  **audit** role gets a "people log" switch on its Audit page.
 - **A person** sees the person name in the top bar and three pages:
   - **Namespaces**: own namespaces as before; a row with shared rooms shows
     `shared · ari, dana`. Below, **Shared with me** (teal, a `shared` badge):

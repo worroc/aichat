@@ -469,18 +469,41 @@ class AuditOut(BaseModel):
 PERSON_NAME_PATTERN = r"^[a-z0-9][a-z0-9_.-]{0,31}$"
 KEY_NAME_PATTERN = PERSON_NAME_PATTERN
 INVITATION_MESSAGE_MAX = 500
+DISPLAY_NAME_MAX = 64
+EMAIL_MAX = 254
+EMAIL_PATTERN = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"  # a simple check; "" clears the email
 
 
 class PersonOut(BaseModel):
     """An operator account. Keys are never listed here."""
 
     name: str
-    namespaces: int | None = None  # main key only: how many namespaces it owns (remove deletes them)
+    display_name: str = ""  # e.g. "Antonio Rossi": how agents find the person
+    email: str = ""  # for notifications sent by a person's own session (Teams, mail)
+    admin: bool = False  # may add, edit, reset and remove people
+    audit: bool = False  # may read the people log (GET /ops/audit)
+    namespaces: int | None = None  # main key and admins only: owned namespaces (remove deletes them)
 
 
 class CreatePersonRequest(BaseModel):
     name: str
     key_name: str = "default"
+    display_name: str = ""
+    email: str = ""
+
+
+class UpdatePersonRequest(BaseModel):
+    """Only the fields given change. Roles are not here: only the main key grants them."""
+
+    display_name: str | None = None
+    email: str | None = None
+
+
+class SetRolesRequest(BaseModel):
+    """Main key only. Only the roles given change; the two are independent."""
+
+    admin: bool | None = None  # add, edit, reset and remove people
+    audit: bool | None = None  # read the people log
 
 
 class ResetPersonKeysRequest(BaseModel):
@@ -512,6 +535,8 @@ class OperatorWhoAmI(BaseModel):
     main: bool  # the main key manages people only; it sees no namespace
     person: str | None = None  # the person, None for the main key
     key: str | None = None  # the name of the key used, None for the main key
+    admin: bool = False  # the main key, or a person with admin rights: may manage people
+    audit: bool = False  # the main key, or a person with the audit role: may read the people log
 
 
 # --- invitations -----------------------------------------------------------

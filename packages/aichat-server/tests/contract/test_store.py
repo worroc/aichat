@@ -341,6 +341,32 @@ async def test_people_add_get_list_delete(make_store):
     await store.people.delete("nobody")
 
 
+async def test_people_replace(make_store):
+    store = make_store()
+    now = datetime.now(UTC)
+    await store.people.add(Person(name="toni", created_at=now, display_name="Antonio", email="t@x.io"))
+    changed = Person(name="toni", created_at=now, display_name="Antonio Rossi", email="", admin=True)
+    await store.people.replace(changed)
+    assert await store.people.get("toni") == changed
+    with pytest.raises(DomainError) as err:
+        await store.people.replace(Person(name="nobody", created_at=now))
+    assert err.value.code == ErrorCode.NOT_FOUND
+
+
+async def test_sqlite_adds_person_fields_to_an_old_file(tmp_path):
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)
+    conn.executescript(SCHEMA)
+    conn.execute("DROP TABLE people")
+    conn.execute("CREATE TABLE people (name TEXT PRIMARY KEY, created_at TEXT NOT NULL)")
+    conn.execute("INSERT INTO people VALUES ('ari', '2026-12-01T00:00:00+00:00')")
+    conn.commit()
+    conn.close()
+    store = SqliteStore(str(path))
+    assert await store.people.get("ari") == Person(name="ari", created_at=datetime(2026, 12, 1, tzinfo=UTC))
+    await store.close()
+
+
 async def test_operator_keys_by_hash_and_person(make_store):
     store = make_store()
     now = datetime.now(UTC)

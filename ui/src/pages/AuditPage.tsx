@@ -68,8 +68,11 @@ function matches({ entry, ns }: Entry, text: string): boolean {
   return hay.toLowerCase().includes(text.toLowerCase());
 }
 
-/** `hub`: the main key's own log (people, migration); else the logs of my namespaces. */
-export function AuditPage({ hub = false }: { hub?: boolean }) {
+/** `hub`: the people log only (the main key). Else the logs of my namespaces, and with
+ * `peopleLog` (a person with the audit role) a switch to the people log. */
+export function AuditPage({ hub: onlyHub = false, peopleLog = false }: { hub?: boolean; peopleLog?: boolean }) {
+  const [picked, setPicked] = useState<"namespaces" | "people">("namespaces");
+  const hub = onlyHub || (peopleLog && picked === "people");
   const { globalVersion } = useLive();
   const [range, setRange] = useState<Range>(() => PRESETS[1].range());
   const audit = useAsync(
@@ -83,9 +86,24 @@ export function AuditPage({ hub = false }: { hub?: boolean }) {
   return (
     <div className="page">
       <h2>Audit</h2>
+      {peopleLog && !onlyHub && (
+        <div className="row">
+          {(["namespaces", "people"] as const).map((v) => (
+            <button
+              key={v}
+              type="button"
+              className={picked === v ? "link small active" : "link small"}
+              disabled={picked === v}
+              onClick={() => setPicked(v)}
+            >
+              {v === "namespaces" ? "my namespaces" : "people log"}
+            </button>
+          ))}
+        </div>
+      )}
       <p className="muted">
         {hub
-          ? "What the main key did: people added, keys reset, people removed, and the migration commands on the VM. Names and counts only."
+          ? "The people log: people added, edited, removed, keys reset, roles granted or revoked (by the main key and admins), and the migration commands on the VM. Names and counts only."
           : "What happened in your namespaces: rooms, agents, invitations (sent, cancelled, accepted, declined), guests. Up to 500 entries per namespace, the newest in the range."}
       </p>
       <div className="row wrap">

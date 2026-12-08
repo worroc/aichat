@@ -121,7 +121,9 @@ The operator key comes from `$AICHAT_OPERATOR_KEY`, else from
 `~/.config/aichat/operator_key`. The server, `aichat ops`, `aichat session`
 and the UI login all use it.
 
-The main key manages **people** only; it sees no namespace. Each person gets
+The main key manages **people** only; it sees no namespace. It can make a
+person an **admin**, who then adds, edits, resets and removes people too, and give a
+person the **audit** role to read the people log (the two are independent). Each person gets
 their own key: `aichat-server person add <name> --key-name laptop` on the hub
 machine prints it once. They put it in their own
 `~/.config/aichat/operator_key`. A person sees only the namespaces it created.

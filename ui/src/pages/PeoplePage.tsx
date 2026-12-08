@@ -1,5 +1,12 @@
 import { useState } from "react";
-import { opsApi, PERSON_NAME_PATTERN, type CreatePersonResponse } from "../api/client";
+import {
+  opsApi,
+  PERSON_NAME_PATTERN,
+  type CreatePersonResponse,
+  type OperatorWhoAmI,
+  type PersonOut,
+  type PersonRole,
+} from "../api/client";
 import { ErrorBox } from "../components/ErrorBox";
 import { NewSecret } from "../components/NewSecret";
 import { TrashButton } from "../components/TrashButton";
@@ -7,29 +14,57 @@ import { useAsync } from "../lib/useAsync";
 
 const NAME_HELP = "a-z, 0-9, '_', '.', '-'; max 32; starts with a letter or digit";
 
-function AddPerson({ onCreated }: { onCreated: (r: CreatePersonResponse) => void }) {
-  const [name, setName] = useState("");
-  const [keyName, setKeyName] = useState("default");
+type OnError = (exc: unknown) => void;
+
+/** Runs one action with a busy flag; errors go to the page's error box. */
+function useAction(onError: OnError) {
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const run = async (action: () => Promise<void>) => {
     setBusy(true);
-    setError(null);
     try {
-      onCreated(await opsApi.addPerson(name.trim(), keyName.trim() || "default"));
-      setName("");
+      await action();
     } catch (exc) {
-      setError(exc);
+      onError(exc);
     } finally {
       setBusy(false);
     }
+  };
+  return { busy, run };
+}
+
+function AddPerson({ onCreated, onError }: { onCreated: (r: CreatePersonResponse) => void; onError: OnError }) {
+  const [name, setName] = useState("");
+  const [displayName, setDisplayName] = useState("");
+  const [email, setEmail] = useState("");
+  const [keyName, setKeyName] = useState("default");
+  const { busy, run } = useAction(onError);
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void run(async () => {
+      const body = {
+        name: name.trim(),
+        key_name: keyName.trim() || "default",
+        display_name: displayName,
+        email,
+      };
+      onCreated(await opsApi.addPerson(body));
+      setName("");
+      setDisplayName("");
+      setEmail("");
+    });
   };
   return (
     <form className="card row wrap" onSubmit={submit}>
       <label>
         name{" "}
         <input value={name} pattern={PERSON_NAME_PATTERN} title={NAME_HELP} onChange={(e) => setName(e.target.value)} />
+      </label>
+      <label>
+        display name{" "}
+        <input value={displayName} placeholder="Antonio Rossi" onChange={(e) => setDisplayName(e.target.value)} />
+      </label>
+      <label>
+        email <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
       </label>
       <label>
         first key name{" "}
@@ -43,7 +78,6 @@ function AddPerson({ onCreated }: { onCreated: (r: CreatePersonResponse) => void
       <button type="submit" disabled={busy || !name.trim()}>
         Add person
       </button>
-      <ErrorBox error={error} onClose={() => setError(null)} />
     </form>
   );
 }
@@ -58,87 +92,196 @@ function confirmRemove(name: string, owned: number): boolean {
   return window.prompt(text)?.trim() === name;
 }
 
-function RemoveButton(props: { name: string; owned: number; onDone: () => void; onError: (exc: unknown) => void }) {
-  const { name, onDone, onError } = props;
-  const [busy, setBusy] = useState(false);
-  const remove = async () => {
-    if (!confirmRemove(name, props.owned)) return;
-    setBusy(true);
-    try {
-      await opsApi.removePerson(name);
-      onDone();
-    } catch (exc) {
-      onError(exc);
-    } finally {
-      setBusy(false);
-    }
-  };
-  return <TrashButton label={`Remove ${name}`} disabled={busy} onClick={remove} />;
-}
+const RESET_TEXT = (name: string) =>
+  `Reset the keys of ${name}? All their keys stop working at once, and you get one new key to give them. ` +
+  "Their namespaces stay. The reset is written to the audit log of their namespaces.";
 
-function ResetButton(props: {
-  name: string;
-  onDone: (r: CreatePersonResponse) => void;
-  onError: (exc: unknown) => void;
-}) {
-  const [busy, setBusy] = useState(false);
-  const reset = async () => {
-    const text =
-      `Reset the keys of ${props.name}? All their keys stop working at once, and you get one new key to give them. ` +
-      "Their namespaces stay. The reset is written to the audit log of their namespaces.";
-    if (!window.confirm(text)) return;
-    setBusy(true);
-    try {
-      props.onDone(await opsApi.resetPerson(props.name));
-    } catch (exc) {
-      props.onError(exc);
-    } finally {
-      setBusy(false);
-    }
-  };
+const RESET_SELF_TEXT =
+  "Reset your own keys? All your keys stop working at once, on every machine. This tab switches to the " +
+  "new key. Copy it when it is shown: it is shown once. Lost it? Ask another admin to reset your keys.";
+
+const ROLE_HELP: Record<PersonRole, string> = {
+  admin: "adds, edits, resets and removes people",
+  audit: "reads the people log",
+};
+
+/** The main key ticks a role on or off; everyone else sees only who has it. */
+function RoleCell({ person: p, role, me, onChanged, onError }: Omit<RowProps, "onKey"> & { role: PersonRole }) {
+  const { busy, run } = useAction(onError);
+  const toggle = () =>
+    run(async () => {
+      await opsApi.setRoles(p.name, { [role]: !p[role] });
+      onChanged();
+    });
+  if (!me.main) return <td>{p[role] && <span className="muted">{role}</span>}</td>;
   return (
-    <button
-      type="button"
-      className="link small"
-      disabled={busy}
-      onClick={reset}
-      title="for a person who lost their keys"
-    >
-      reset key
-    </button>
+    <td>
+      <input type="checkbox" checked={!!p[role]} disabled={busy} onChange={toggle} title={ROLE_HELP[role]} />
+    </td>
   );
 }
 
-/** The main key's only page: add and remove people. It never sees their namespaces. */
-export function PeoplePage() {
+interface RowProps {
+  person: PersonOut;
+  me: OperatorWhoAmI;
+  onChanged: () => void;
+  onKey: (r: CreatePersonResponse) => void;
+  onError: OnError;
+}
+
+function PersonRow({ person: p, me, onChanged, onKey, onError }: RowProps) {
+  const manages = !!me.admin;
+  const self = me.person === p.name;
+  const [editing, setEditing] = useState(false);
+  const [displayName, setDisplayName] = useState(p.display_name ?? "");
+  const [email, setEmail] = useState(p.email ?? "");
+  const { busy, run } = useAction(onError);
+  const save = () =>
+    run(async () => {
+      await opsApi.updatePerson(p.name, { display_name: displayName, email });
+      setEditing(false);
+      onChanged();
+    });
+  const reset = () =>
+    window.confirm(self ? RESET_SELF_TEXT : RESET_TEXT(p.name)) &&
+    run(async () => {
+      onKey(await opsApi.resetPerson(p.name));
+    });
+  const remove = () =>
+    confirmRemove(p.name, p.namespaces ?? 0) &&
+    run(async () => {
+      await opsApi.removePerson(p.name);
+      onChanged();
+    });
+  return (
+    <tr>
+      <td>
+        {p.name}
+        {self && <span className="muted"> (you)</span>}
+      </td>
+      <td>
+        {editing ? <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} /> : p.display_name}
+      </td>
+      <td>
+        {editing ? (
+          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+        ) : (
+          p.email && <a href={`mailto:${p.email}`}>{p.email}</a>
+        )}
+      </td>
+      {manages && <td>{p.namespaces ?? 0}</td>}
+      <RoleCell person={p} role="admin" me={me} onChanged={onChanged} onError={onError} />
+      <RoleCell person={p} role="audit" me={me} onChanged={onChanged} onError={onError} />
+      {manages && (
+        <td className="row-actions">
+          {editing ? (
+            <>
+              <button type="button" className="link small" disabled={busy} onClick={save}>
+                save
+              </button>{" "}
+              <button type="button" className="link small" onClick={() => setEditing(false)}>
+                cancel
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              className="link small"
+              onClick={() => {
+                setDisplayName(p.display_name ?? "");
+                setEmail(p.email ?? "");
+                setEditing(true);
+              }}
+            >
+              edit
+            </button>
+          )}{" "}
+          <button
+            type="button"
+            className="link small"
+            disabled={busy}
+            onClick={reset}
+            title={self ? "replace all your keys with one new key" : "for a person who lost their keys"}
+          >
+            reset key
+          </button>
+          {!self && (
+            <>
+              {" "}
+              <TrashButton label={`Remove ${p.name}`} disabled={busy} onClick={remove} />
+            </>
+          )}
+        </td>
+      )}
+    </tr>
+  );
+}
+
+function Intro({ me }: { me: OperatorWhoAmI }) {
+  if (me.main)
+    return (
+      <p className="muted">
+        Each person signs in with their own key and sees only their own namespaces. The main key manages people only: it
+        sees no namespace. Tick <strong>admin</strong> to let a person manage people too, and <strong>audit</strong> to
+        let a person read the people log; the two are independent. Lost keys? Use <strong>reset key</strong>, not
+        remove: remove deletes everything the person owns.
+      </p>
+    );
+  if (me.admin)
+    return (
+      <p className="muted">
+        You are an admin: you add, edit, reset and remove people. You may reset your own keys, but not remove yourself.
+        You still see only your own namespaces. Lost keys? Use <strong>reset key</strong>, not remove: remove deletes
+        everything the person owns.
+      </p>
+    );
+  return <p className="muted">The people on this hub: whom you can invite to a room.</p>;
+}
+
+/** People: everyone sees the list; the main key and admins manage it. */
+export function PeoplePage({
+  me,
+  onOwnKey,
+}: {
+  me: OperatorWhoAmI;
+  onOwnKey?: (key: string, keyName: string) => void;
+}) {
   const list = useAsync(() => opsApi.people(), []);
   const [created, setCreated] = useState<CreatePersonResponse | null>(null);
   const [actionError, setActionError] = useState<unknown>(null);
-  const onCreated = (r: CreatePersonResponse) => {
+  const manages = !!me.admin;
+  const onKey = (r: CreatePersonResponse) => {
+    if (r.name === me.person) onOwnKey?.(r.key, r.key_name); // the old key is dead: switch first
     setCreated(r);
     list.reload();
   };
+  const columns = manages ? 7 : 5;
   return (
     <div className="page">
       <h2>People</h2>
-      <p className="muted">
-        Each person signs in with their own key and sees only their own namespaces. The main key manages people only: it
-        sees no namespace. Lost keys? Use <strong>reset key</strong>, not remove: remove deletes everything the person
-        owns.
-      </p>
+      <Intro me={me} />
       {created ? (
         <NewSecret
           title={
             <>
-              Key <strong>{created.key_name}</strong> of <strong>{created.name}</strong>. Give it to them over a private
-              channel.
+              {created.name === me.person ? (
+                <>
+                  Your new key <strong>{created.key_name}</strong>. This tab uses it now. Copy it for your other
+                  machines: your old keys stopped.
+                </>
+              ) : (
+                <>
+                  Key <strong>{created.key_name}</strong> of <strong>{created.name}</strong>. Give it to them over a
+                  private channel.
+                </>
+              )}
             </>
           }
           secret={created.key}
           onClose={() => setCreated(null)}
         />
       ) : (
-        <AddPerson onCreated={onCreated} />
+        manages && <AddPerson onCreated={onKey} onError={setActionError} />
       )}
       <ErrorBox error={list.error} />
       <ErrorBox error={actionError} onClose={() => setActionError(null)} />
@@ -146,24 +289,21 @@ export function PeoplePage() {
         <thead>
           <tr>
             <th>name</th>
-            <th>namespaces</th>
-            <th></th>
+            <th>display name</th>
+            <th>email</th>
+            {manages && <th>namespaces</th>}
+            <th title={ROLE_HELP.admin}>admin</th>
+            <th title={ROLE_HELP.audit}>audit</th>
+            {manages && <th></th>}
           </tr>
         </thead>
         <tbody>
           {(list.data ?? []).map((p) => (
-            <tr key={p.name}>
-              <td>{p.name}</td>
-              <td>{p.namespaces ?? 0}</td>
-              <td className="row-actions">
-                <ResetButton name={p.name} onDone={onCreated} onError={setActionError} />{" "}
-                <RemoveButton name={p.name} owned={p.namespaces ?? 0} onDone={list.reload} onError={setActionError} />
-              </td>
-            </tr>
+            <PersonRow key={p.name} person={p} me={me} onChanged={list.reload} onKey={onKey} onError={setActionError} />
           ))}
           {list.data && list.data.length === 0 && (
             <tr>
-              <td colSpan={3} className="muted">
+              <td colSpan={columns} className="muted">
                 nobody yet
               </td>
             </tr>

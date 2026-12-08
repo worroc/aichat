@@ -41,6 +41,24 @@ def _key_from(out: str) -> str:
     return next(line for line in out.splitlines() if line.startswith("aic_op_"))
 
 
+def test_person_edit_and_roles(db, capsys):
+    run(["person", "add", "toni", "--display-name", "Antonio Rossi", "--email", "toni@example.com"])
+    key = _key_from(capsys.readouterr().out)
+    run(["person", "edit", "toni", "--email", ""])
+    assert "toni: Antonio Rossi <->" in capsys.readouterr().out
+    run(["person", "role", "toni", "admin", "on"])
+    assert "toni has the role admin" in capsys.readouterr().out
+    run(["person", "role", "toni", "audit", "on"])
+    me = _ops(db, key, "/ops/whoami").json()
+    assert me["admin"] is True and me["audit"] is True
+    run(["person", "role", "toni", "admin", "off"])
+    assert "toni does not have the role admin" in capsys.readouterr().out
+    run(["person", "list"])
+    assert capsys.readouterr().out.split()[:4] == ["toni", "audit", "Antonio", "Rossi"]
+    with pytest.raises(SystemExit):
+        run(["person", "edit", "toni"])
+
+
 def test_person_add_list_remove(db, capsys):
     run(["person", "add", "bob", "--key-name", "laptop"])
     key = _key_from(capsys.readouterr().out)
@@ -71,7 +89,7 @@ def test_import_legacy_keeps_old_keys_working(db, tmp_path, capsys):
     assert "imported ilya-laptop as ilya:laptop" in out
     assert "skipped stranger: not in --map" in out and "skipped --map nobody" in out
     got = (_ops(db, old_key, "/ops/whoami")).json()
-    assert got == {"operator": "ilya", "main": False, "person": "ilya", "key": "laptop"}
+    assert got == {"operator": "ilya", "main": False, "person": "ilya", "key": "laptop", "admin": False, "audit": False}
     run(["person", "import-legacy", "--file", str(legacy), "--map", "ilya-laptop=ilya:laptop"])
     assert "already imported ilya-laptop as ilya:laptop" in capsys.readouterr().out
     with pytest.raises(SystemExit):
