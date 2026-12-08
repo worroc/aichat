@@ -178,17 +178,17 @@ function PersonRow({ person: p, me, onChanged, onKey, onError }: RowProps) {
         <td className="row-actions">
           {editing ? (
             <>
-              <button type="button" className="link small" disabled={busy} onClick={save}>
+              <button type="button" className="small" disabled={busy} onClick={save}>
                 save
               </button>{" "}
-              <button type="button" className="link small" onClick={() => setEditing(false)}>
+              <button type="button" className="secondary small" onClick={() => setEditing(false)}>
                 cancel
               </button>
             </>
           ) : (
             <button
               type="button"
-              className="link small"
+              className="outline small"
               onClick={() => {
                 setDisplayName(p.display_name ?? "");
                 setEmail(p.email ?? "");
@@ -200,7 +200,7 @@ function PersonRow({ person: p, me, onChanged, onKey, onError }: RowProps) {
           )}{" "}
           <button
             type="button"
-            className="link small"
+            className="outline small"
             disabled={busy}
             onClick={reset}
             title={self ? "replace all your keys with one new key" : "for a person who lost their keys"}
