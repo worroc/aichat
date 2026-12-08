@@ -51,6 +51,11 @@ interface LiveValue {
 
 const LiveContext = createContext<LiveValue | null>(null);
 
+/** The global version for pages that also open without live events (the main key has none): 0 there. */
+export function useGlobalVersion(): number {
+  return useContext(LiveContext)?.globalVersion ?? 0;
+}
+
 export function useLive(): LiveValue {
   const value = useContext(LiveContext);
   if (!value) throw new Error("useLive outside LiveProvider");

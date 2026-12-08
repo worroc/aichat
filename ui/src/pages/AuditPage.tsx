@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { opsApi, type AuditOut, type NamespaceOut } from "../api/client";
 import { ErrorBox } from "../components/ErrorBox";
-import { useLive } from "../lib/live";
+import { useGlobalVersion } from "../lib/live";
 import { href } from "../lib/router";
 import { fullTime, relativeTime } from "../lib/time";
 import { useAsync } from "../lib/useAsync";
@@ -73,7 +73,7 @@ function matches({ entry, ns }: Entry, text: string): boolean {
 export function AuditPage({ hub: onlyHub = false, peopleLog = false }: { hub?: boolean; peopleLog?: boolean }) {
   const [picked, setPicked] = useState<"namespaces" | "people">("namespaces");
   const hub = onlyHub || (peopleLog && picked === "people");
-  const { globalVersion } = useLive();
+  const globalVersion = useGlobalVersion(); // the main key has no live events
   const [range, setRange] = useState<Range>(() => PRESETS[1].range());
   const audit = useAsync(
     () => (hub ? loadHubAudit(range) : loadAudit(range)),
