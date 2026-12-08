@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { opsApi, PERSON_NAME_PATTERN, type CreateKeyResponse } from "../api/client";
+import { opsApi, KEY_NAME_PATTERN, type CreateKeyResponse } from "../api/client";
 import { ErrorBox } from "../components/ErrorBox";
 import { NewSecret } from "../components/NewSecret";
 import { TrashButton } from "../components/TrashButton";
@@ -31,8 +31,8 @@ function AddKey({ onCreated }: { onCreated: (r: CreateKeyResponse) => void }) {
         <input
           value={name}
           placeholder="laptop"
-          pattern={PERSON_NAME_PATTERN}
-          title="a-z, 0-9, '_', '.', '-'; max 32"
+          pattern={KEY_NAME_PATTERN}
+          title="letters, 0-9, '_', '.', '-'; max 32; saved in lowercase"
           onChange={(e) => setName(e.target.value)}
         />
       </label>

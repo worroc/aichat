@@ -467,7 +467,7 @@ class AuditOut(BaseModel):
 # --- people and operator keys -------------------------------------------
 
 PERSON_NAME_PATTERN = r"^[a-z0-9][a-z0-9_.-]{0,31}$"
-KEY_NAME_PATTERN = PERSON_NAME_PATTERN
+KEY_NAME_PATTERN = PERSON_NAME_PATTERN  # checked after lowercasing: "Laptop" is stored as "laptop"
 INVITATION_MESSAGE_MAX = 500
 DISPLAY_NAME_MAX = 64
 EMAIL_MAX = 254

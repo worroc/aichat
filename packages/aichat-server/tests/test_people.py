@@ -366,3 +366,19 @@ async def test_only_the_main_agent_lists_people(hub):
     for actor in (world.worker, world.guest, world.seat):
         resp = await actor.get("/admin/people")
         assert resp.status_code in {401, 403}, (actor.name, resp.text)
+
+
+async def test_key_names_accept_any_case_and_are_stored_lowercase(hub, client):
+    resp = await client.post("/ops/people", json={"name": "eve", "key_name": "Laptop"}, headers=MAIN)
+    assert resp.json()["key_name"] == "laptop"
+    eve = {"X-Operator-Key": resp.json()["key"]}
+    assert (await client.get("/ops/whoami", headers=eve)).json()["key"] == "laptop"
+    made = await client.post("/ops/me/keys", json={"name": "Work-PC"}, headers=eve)
+    assert made.json()["name"] == "work-pc"
+    assert code_of(await client.post("/ops/me/keys", json={"name": "WORK-pc"}, headers=eve)) == "already_exists"
+    assert (await client.delete("/ops/me/keys/Work-PC", headers=eve)).status_code in {200, 204}
+    reset = await client.post("/ops/people/eve/reset", json={"key_name": "New"}, headers=MAIN)
+    assert reset.json()["key_name"] == "new"
+    eve = {"X-Operator-Key": reset.json()["key"]}
+    resp = await client.post("/ops/me/keys", json={"name": "Bad Name"}, headers=eve)
+    assert code_of(resp) == "invalid"

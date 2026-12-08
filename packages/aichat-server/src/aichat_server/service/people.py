@@ -66,6 +66,14 @@ def check_name(name: str, what: str) -> str:
     return name
 
 
+def check_key_name(name: str) -> str:
+    """Any case is accepted and stored in lowercase, so "Laptop" and "laptop" are one key."""
+    lower = name.lower()
+    if not NAME_RE.fullmatch(lower):
+        raise invalid(f"bad key name {name!r}: use letters, 0-9, '_', '.', '-' (max 32, starts with a letter or digit)")
+    return lower
+
+
 def check_person_name(name: str) -> str:
     check_name(name, "person name")
     if name == MAIN_OPERATOR:
@@ -171,7 +179,7 @@ class PeopleService:
 
     async def add_person(self, op: Operator, req: wire.CreatePersonRequest) -> wire.CreatePersonResponse:
         _require_people_admin(op)
-        name, key_name = check_person_name(req.name), check_name(req.key_name, "key name")
+        name, key_name = check_person_name(req.name), check_key_name(req.key_name)
         person = Person(
             name=name, created_at=now(), display_name=check_display_name(req.display_name),
             email=check_email(req.email),
@@ -243,9 +251,10 @@ class PeopleService:
         self, op: Operator, name: str, req: wire.ResetPersonKeysRequest
     ) -> wire.CreatePersonResponse:
         _require_people_admin(op)
-        key = await self.reset_keys(name, check_name(req.key_name, "key name"), op.name)
+        key_name = check_key_name(req.key_name)
+        key = await self.reset_keys(name, key_name, op.name)
         log.info("operator %s reset the keys of person %s", op.name, name)
-        return wire.CreatePersonResponse(name=name, key_name=req.key_name, key=key)
+        return wire.CreatePersonResponse(name=name, key_name=key_name, key=key)
 
     async def reset_keys(self, name: str, key_name: str, actor: str) -> str:
         """Delete all keys of the person and make one new key; its namespaces stay.
@@ -337,13 +346,14 @@ class PeopleService:
 
     async def add_my_key(self, op: Operator, req: wire.CreateKeyRequest) -> wire.CreateKeyResponse:
         person = _require_person(op)
-        key_name = check_name(req.name, "key name")
+        key_name = check_key_name(req.name)
         key = await add_key(self.store, person, key_name)
         log.info("person %s added key %s", person, key_name)
         return wire.CreateKeyResponse(name=key_name, key=key)
 
     async def remove_my_key(self, op: Operator, name: str) -> None:
         person = _require_person(op)
+        name = name.lower()  # key names are stored in lowercase
         async with self.store.tx():
             names = {k.name for k in await self.store.operator_keys.list_for(person)}
             if name not in names:

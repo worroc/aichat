@@ -454,8 +454,10 @@ export interface LeaveSharedResponse {
   revoked: string[];
 }
 
-/** Same rule as the server (PERSON_NAME_PATTERN = KEY_NAME_PATTERN). */
+/** Same rule as the server. */
 export const PERSON_NAME_PATTERN = "[a-z0-9][a-z0-9_.\\-]{0,31}";
+/** Key names: any case; the server stores them in lowercase ("Laptop" becomes "laptop"). */
+export const KEY_NAME_PATTERN = "[A-Za-z0-9][A-Za-z0-9_.\\-]{0,31}";
 export const INVITATION_MESSAGE_MAX = 500;
 
 // --- human API (Bearer token of a human identity) -----------------------------------

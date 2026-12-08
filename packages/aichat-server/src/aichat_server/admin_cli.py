@@ -19,7 +19,7 @@ from .notify import MemoryNotifier
 from .service import Services, build_services
 from .service.context import now
 from .service.namespaces import resolve
-from .service.people import check_display_name, check_email, check_name, check_person_name
+from .service.people import check_display_name, check_email, check_key_name, check_person_name
 from .store import keeps_data, make_store
 
 CLI_ACTOR = "server-cli"  # who did it, in the audit logs
@@ -108,7 +108,7 @@ async def _with_services(action: Callable[[Services], Awaitable[None]]) -> None:
 
 
 async def _add(services: Services, args: argparse.Namespace) -> None:
-    name, key_name = check_person_name(args.name), check_name(args.key_name, "key name")
+    name, key_name = check_person_name(args.name), check_key_name(args.key_name)
     person = Person(
         name=name, created_at=now(), display_name=check_display_name(args.display_name),
         email=check_email(args.email),
@@ -140,7 +140,7 @@ async def _role(services: Services, args: argparse.Namespace) -> None:
 
 
 async def _reset(services: Services, args: argparse.Namespace) -> None:
-    key_name = check_name(args.key_name, "key name")
+    key_name = check_key_name(args.key_name)
     key = await services.people.reset_keys(check_person_name(args.name), key_name, CLI_ACTOR)
     print(f"all old keys of {args.name} are deleted; their namespaces stay.")
     print(f"new operator key {key_name!r} of {args.name} (shown once; give it over a private channel):\n{key}")
@@ -175,7 +175,7 @@ def _parse_map(raw: list[str]) -> dict[str, tuple[str, str]]:
         person, _, key_name = target.partition(":")
         if not old or not person or not key_name:
             raise CliError(f"bad --map {item!r}: use OLD=PERSON:KEYNAME")
-        mapping[old] = (check_person_name(person), check_name(key_name, "key name"))
+        mapping[old] = (check_person_name(person), check_key_name(key_name))
     return mapping
 
 

@@ -131,7 +131,8 @@ Over the API (`service/people.py`):
   namespaces and deletes its invitations.
 - `GET /ops/me/keys` -> `[{name, created_at}]`, `POST /ops/me/keys {name}` ->
   `{name, key}` (shown once), `DELETE /ops/me/keys/{name}` (never the last
-  key): a person manages only its own keys. The main key cannot add a key to
+  key): a person manages only its own keys. Key names take any case and are
+  stored in lowercase ("Laptop" is the key "laptop"). The main key cannot add a key to
   a person; it can only reset all of them (above).
 - `GET /ops/whoami` -> `{operator, main, person, key, admin, audit}`: `operator`
   is `"main"` or the person's name; `key` is the name of the key used; `admin`

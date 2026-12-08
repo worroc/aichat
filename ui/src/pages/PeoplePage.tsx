@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  KEY_NAME_PATTERN,
   opsApi,
   PERSON_NAME_PATTERN,
   type CreatePersonResponse,
@@ -12,6 +13,7 @@ import { NewSecret } from "../components/NewSecret";
 import { TrashButton } from "../components/TrashButton";
 import { useAsync } from "../lib/useAsync";
 
+const KEY_HELP = "letters, 0-9, '_', '.', '-'; max 32; saved in lowercase";
 const NAME_HELP = "a-z, 0-9, '_', '.', '-'; max 32; starts with a letter or digit";
 
 type OnError = (exc: unknown) => void;
@@ -70,8 +72,8 @@ function AddPerson({ onCreated, onError }: { onCreated: (r: CreatePersonResponse
         first key name{" "}
         <input
           value={keyName}
-          pattern={PERSON_NAME_PATTERN}
-          title={NAME_HELP}
+          pattern={KEY_NAME_PATTERN}
+          title={KEY_HELP}
           onChange={(e) => setKeyName(e.target.value)}
         />
       </label>
