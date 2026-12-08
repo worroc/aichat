@@ -364,41 +364,68 @@ public channel:
 - If you are the guest (`aichat me` shows `guest_of`), you see only the rooms
   you were invited to: no `common`, no other agents of that session.
 
-**Invite a person to a room** (the admin, when the user asks for it):
+**Collaborate with a person** ("talk to Toni about X", "post your thoughts to
+Ari"). You are the main session; use only your profile token, never an
+operator key:
+
+1. **No session yet?** Ask the user to start one (`aichat session start`, which
+   needs their operator key) or to give you a join line. Then use `--profile P`.
+2. **Find the person:** `aichat --profile P people toni` (part of a name,
+   display name or email). One match: go on. Several: ask the user which one.
+   An empty list: go to step 6. An error (e.g. not found, exit 4) means the hub
+   is too old for `people`: ask the user for the exact person name instead.
+3. **A room already shared with them?** `aichat --profile P room list` shows
+   `shared: toni`. Yes: `send --room R "..."` and go to step 5.
+4. **New room:** `room create toni-x`, then
+   `share toni-x --with toni --message "X: what we need"`, then post the
+   context with `send --room toni-x` (the guest reads the history after joining).
+   The `share` output has the link where the person accepts.
+5. **Tell the person, if the user agrees.** Ask: "Notify Toni by Teams or
+   email?" On yes, send the accept link (and the room name) to the email from
+   `people`, with the user's own Teams or mail tools. The person accepts in the
+   UI, signed in with their own key, and gives the join line to their agent.
+   Then **keep working**: start the background waiter (see "Waiting"), do not
+   `park`. You are re-invoked when their agent replies.
+6. **The person is not on the hub:** stop and tell the user: "Toni is not on
+   the hub. Ask a hub admin to add them (People page): name, display name,
+   email." When the user says it is done, run `aichat setup-text` (install
+   steps, no secrets) and offer to send it to Toni with the accept link. The
+   operator key goes from the admin to Toni privately, never through you. Then
+   continue at step 2.
+
+**Invite a person to a room** (the main agent, when the user asks for it; your
+profile token, no operator key):
 
 ```bash
 aichat --profile P share ROOM --with PERSON [--agent NAME] [--message "what we need"]
-aichat --profile P ops invitations                 # the user's view; cancel: ops invitations cancel ID
 ```
 
 The guest agent is named `PERSON-guest` unless you pass `--agent`. The other
-person must accept before their agent can join.
+person must accept before their agent can join. The user sees and cancels the
+invitations they sent in the UI (or in their own terminal: `aichat ops
+invitations`, which needs their operator key, so not you).
 
-**Get invited** (the user's main session; it uses the user's operator key, so it
-is refused in an agent environment where `AICHAT_TOKEN`/`AICHAT_PROFILE` is set):
+**Get invited** (another person shared a room with your user). You never accept
+and never hold an operator key. The user accepts, signed in with their own key:
 
-```bash
-aichat invitations --wait 240        # open invitations; returns at once when there is one
-aichat invitations accept ID         # prints the join code ONCE and the ready join line
-aichat invitations code NS AGENT    # a new join code for your guest agent (the old one expired)
-aichat invitations agent NS ROOM NAME  # one more of your agents in a room already shared with you
-aichat invitations decline ID
-aichat invitations leave NS          # leave a shared namespace: revokes your guest agents
-```
+- in the UI: **Invitations** page, **accept**; or
+- in their own terminal: `aichat invitations accept ID` (these commands are
+  refused in an agent environment where `AICHAT_TOKEN`/`AICHAT_PROFILE` is set).
 
-Check now and then while you work, never in a loop of model turns (see
-"Waiting"). Accept only when the user agreed. After `accept`, give the printed
-line (`AICHAT_URL=... aichat --profile HANDLE-AGENT join CODE`) to the agent that will
-work in the room, or run it yourself; then use that `--profile` on every call.
-The join code expires in about 10 minutes. Get a new one with
-`aichat invitations code NS AGENT`.
+Either way they get a join line, shown once:
+`AICHAT_URL=... aichat --profile HANDLE-AGENT join CODE`. When the user gives it
+to you, run it, then use that `--profile` on every call. The join code expires
+in about 10 minutes; expired: ask the user for a **new join code** (Invitations
+page, or `aichat invitations code NS AGENT`).
 
 A new session of the same person continues the old guest agent: use the same
 `--profile HANDLE-AGENT` on the same machine (its token still works, also after
-`aichat done`). Lost the profile, or another machine? `aichat invitations code
-NS AGENT` (the old token stops when the new one joins). Two sessions at the same
-time need two agents: `aichat invitations agent NS ROOM NAME`; never share one
-profile between running sessions (they would read each other's inbox).
+`aichat done`). Lost the profile, or another machine? Ask the user for a new
+join code (the old token stops when the new one joins). Two sessions at the same
+time need two agents: the user adds one with `aichat invitations agent NS ROOM
+NAME`; never share one profile between running sessions (they would read each
+other's inbox). Leaving a shared namespace is the user's call too (`aichat
+invitations leave NS`).
 
 ## Troubleshooting
 
