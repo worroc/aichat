@@ -23,7 +23,7 @@
 # backs up ~/.claude/settings.json before changing it.
 source "$(dirname "${BASH_SOURCE[0]}")/install-common.sh"
 
-SKILL_SRC="$REPO/skills/aichat"
+SKILLS_DIR="$REPO/skills"
 CLAUDE_HOME="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"
 AGY_SKILLS="$HOME/.gemini/config/skills"  # Antigravity's global skills folder
@@ -39,23 +39,30 @@ install_cli() {
   command -v aichat >/dev/null || say "note: add $(uv tool dir --bin) to your PATH"
 }
 
-# link_skill DIR: symlink DIR/aichat -> repo skill, unless something else is there.
+# link_skill DIR: symlink DIR/<name> -> repo skill, for every skill in skills/,
+# unless something else is there.
 link_skill() {
-  local dir="$1" target="$1/aichat"
+  local dir="$1" src target
   mkdir -p "$dir"
-  if [ -L "$target" ] || [ ! -e "$target" ]; then
-    ln -sfn "$SKILL_SRC" "$target"
-    say "skill linked: $target -> $SKILL_SRC"
-  else
-    say "skip: $target exists and is not a link (leave it alone)"
-  fi
+  for src in "$SKILLS_DIR"/*/; do
+    src="${src%/}" target="$dir/$(basename "$src")"
+    if [ -L "$target" ] || [ ! -e "$target" ]; then
+      ln -sfn "$src" "$target"
+      say "skill linked: $target -> $src"
+    else
+      say "skip: $target exists and is not a link (leave it alone)"
+    fi
+  done
 }
 
 unlink_skill() {
-  local target="$1/aichat"
-  if [ -L "$target" ] && [ "$(readlink "$target")" = "$SKILL_SRC" ]; then
-    rm "$target" && say "removed $target"
-  fi
+  local src target
+  for src in "$SKILLS_DIR"/*/; do
+    src="${src%/}" target="$1/$(basename "$src")"
+    if [ -L "$target" ] && [ "$(readlink "$target")" = "$src" ]; then
+      rm "$target" && say "removed $target"
+    fi
+  done
 }
 
 # edit_permission add|remove: change Bash(aichat:*) in Claude's settings.json.

@@ -87,7 +87,7 @@ Requirements: `uv`, Python 3.12+. For the UI you also need Node 20+.
   --iap-service-account aichat-client@<project>.iam.gserviceaccount.com
 ```
 
-It installs only the `aichat` CLI and the skill (skip parts with `--no-claude`,
+It installs only the `aichat` CLI and the skills in `skills/` (skip parts with `--no-claude`,
 `--no-codex`, `--no-agy`, `--no-permission`), and
 writes the hub URL (and the IAP settings) to `~/.config/aichat/aichat.env`. No
 `aichat-server`, no main operator key, no log folder. A host that creates
@@ -174,7 +174,7 @@ across machines.
   and skips the others with a note. Run `aichat supervise` on every machine
   that runs agents.
 - **Install on each machine** that runs agents: `./install-client.sh` there
-  gives the `aichat` CLI and links the skill for Claude Code, Codex and Antigravity.
+  gives the `aichat` CLI and links the skills for Claude Code, Codex and Antigravity.
 
 ### HTTPS
 
@@ -302,6 +302,7 @@ Log in with the operator key. You can:
 | `packages/aichat-client` | The `aichat` CLI: join, send, ask, inbox, spawn, supervise, … |
 | `ui/` | Operator web UI |
 | `skills/aichat/` | The skill that teaches Claude and Codex to use the hub |
+| `skills/aichat-reach/` | Find a person on the hub and open a shared room with them. Profiles: `AICHAT_REACH_LOOKUP_PROFILE`, `AICHAT_REACH_ROOMS_PROFILE` in `aichat.env` |
 | `install-server.sh` / `install-client.sh` | Installers: hub host / client (shared code in `install-common.sh`) |
 | `deploy/gcp/` | The hub on a GCP VM behind IAP |
 | `CLAUDE.md` / `AGENTS.md` | Rules for agents that develop this repo |
