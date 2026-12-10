@@ -52,7 +52,7 @@ exists, a random key is generated and logged.
 The main key is **not a person**. It manages people and nothing else: it sees
 no namespace and cannot create one.
 
-A **person** is an operator account (`ilya`, `ari`; `a-z 0-9 _ . -`, max 32).
+A **person** is an operator account (`alice`, `bob`; `a-z 0-9 _ . -`, max 32).
 A person has one or more **keys** (`aic_op_...`), each with a name (`laptop`,
 `lx`). Only the sha256 of a key is stored, in the hub's store. Every request
 looks the key up, so a removed key stops at once and nothing needs a restart.
@@ -83,10 +83,10 @@ aichat-server person edit bob --email ""         # change the display name and/o
 aichat-server person role bob admin|audit on|off # grant or revoke a role: admin (manages people), audit (people log)
 aichat-server person reset bob [--key-name N]    # lost keys: all old keys stop, one new key printed once
 aichat-server person remove bob [--yes]          # owner of namespaces: asks to type the name; deletes owned namespaces, guests elsewhere, invitations, its global events
-aichat-server person import-legacy --map ilya-laptop=ilya:laptop --map ari=ari:ari
+aichat-server person import-legacy --map alice-laptop=alice:laptop --map bob=bob:bob
                                                  # old operator_keys lines become keys of people; keys keep working
-aichat-server namespace set-owner --unowned ilya # every namespace without an owner goes to ilya
-aichat-server namespace set-owner blue-raccoon ari
+aichat-server namespace set-owner --unowned alice # every namespace without an owner goes to alice
+aichat-server namespace set-owner blue-raccoon bob
 ```
 
 `import-legacy` reads the old key file (`AICHAT_OPERATOR_KEYS_FILE`,

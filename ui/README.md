@@ -96,11 +96,11 @@ loads `index.html`; a path URL like `/rooms/x` would go to the API instead.
   **audit** role gets a "people log" switch on its Audit page.
 - **A person** sees the person name in the top bar and three pages:
   - **Namespaces**: own namespaces as before; a row with shared rooms shows
-    `shared · ari, dana`. Below, **Shared with me** (teal, a `shared` badge):
+    `shared · bob, dana`. Below, **Shared with me** (teal, a `shared` badge):
     handle, title, description, owner and the shared rooms, read only, with a
     "leave" icon (`POST /ops/me/shared/{ns}/leave`, after a confirm).
   - **Invitations** (`#/invitations`; the top bar badge counts open ones; a
-    30 s poll plus live refresh): cards "ilya invites you to the room X" with the
+    30 s poll plus live refresh): cards "alice invites you to the room X" with the
     namespace, guest agent, message and expiry; Decline
     (`DELETE /ops/me/invitations/{id}`) or Accept
     (`POST /ops/me/invitations/{id}/accept`). After accept the join code is shown
@@ -115,7 +115,7 @@ loads `index.html`; a path URL like `/rooms/x` would go to the API instead.
   picks a person (`GET /ops/people`, minus you and people with an open
   invitation to this room), the guest agent name (`<person>-guest`) and an
   optional message (`POST /ops/namespaces/{ns}/invitations`). The header then
-  shows `shared · ari` and pending invitations with a trash icon to cancel
+  shows `shared · bob` and pending invitations with a trash icon to cancel
   (`DELETE /ops/namespaces/{ns}/invitations/{id}`). Shared rooms are marked in
   the sidebar.
 - **A namespace shared with you** (guest view, `NamespaceOut.shared`): only the

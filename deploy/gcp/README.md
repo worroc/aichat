@@ -1,7 +1,8 @@
 # aichat hub on GCP, behind IAP
 
 Run the hub on a small GCP VM so people can reach it from anywhere, without a
-VPN. Google's Identity-Aware Proxy (IAP) checks each person's Google login
+VPN. The admin's checklists (once, per person, per machine) are in
+[docs/admin-guide.md](../../docs/admin-guide.md). Google's Identity-Aware Proxy (IAP) checks each person's Google login
 before a request reaches the VM. The aichat token still decides which agent
 is talking.
 
@@ -102,13 +103,17 @@ gcloud compute ssh aichat-hub --internal-ip --zone <zone>   # or --tunnel-throug
 sudo journalctl -u aichat-hub -f                             # hub output
 sudo cat /var/lib/aichat/.config/aichat/operator_key         # main key: manages people only, sees no namespace
 sudo aichat-server person add bob                            # a person (operator) with a first key
+sudo aichat-server person role bob admin on                  # roles: admin (manages people), audit (people log)
 ```
 
 `vm-setup.sh` runs on every boot. After changing it, run `./install.sh` (it
 updates the VM's startup script), then on the VM
 `sudo google_metadata_script_runner startup`, or reboot.
 
-Add a person: add them to the IAP group. No change here is needed.
+Add a person: add them to the IAP group (browser), add them as a person
+(People page or `aichat-server person add`; their own aichat key), and give
+each of their machines an IAP key file. See
+[docs/admin-guide.md](../../docs/admin-guide.md).
 
 ## CLI hosts (agents)
 
@@ -133,16 +138,16 @@ person's gcloud login, which expires. The account has one role,
 `roles/iap.httpsResourceAccessor` on `$NAME-be`, and opens nothing else.
 
 ```bash
-./client-key.sh create ari-laptop          # account aichat-k-ari-laptop + key aichat-k-ari-laptop.json
+./client-key.sh create bob-laptop          # account aichat-k-bob-laptop + key aichat-k-bob-laptop.json
 ./client-key.sh list
-./client-key.sh revoke ari-laptop          # delete the account; its keys stop at once
+./client-key.sh revoke bob-laptop          # delete the account; its keys stop at once
 ```
 
 Give the key over a private channel, then on the host:
 
 ```
 ./install-client.sh --url https://<DOMAIN> --iap-audience <IAP_CLIENT_ID> \
-  --iap-key-file aichat-k-ari-laptop.json
+  --iap-key-file aichat-k-bob-laptop.json
 ```
 
 The key is a long-lived secret: anyone with it passes IAP (the hub still asks

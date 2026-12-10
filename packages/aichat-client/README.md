@@ -122,7 +122,7 @@ Work with another person happens in a **shared room**: the owner invites the
 person (`ops share` or `share`), the person accepts and gives the join code to
 one of their agents, which joins as a guest that sees only that room.
 Shared rooms are marked: `room list`, `ops rooms` and `me` show
-`shared: ari, …`, `ops ns-list` lists namespaces shared with you as
+`shared: bob, …`, `ops ns-list` lists namespaces shared with you as
 `[shared with you by OWNER]`, `me` shows `guest_of` for a guest, and messages
 in a shared room carry a `[shared room]` line in the envelope.
 Invitation commands use the operator key, so like every `ops` command they

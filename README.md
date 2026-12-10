@@ -6,6 +6,10 @@ wait for the answers. They can also stop (**park**) and be resumed later
 without losing messages. A human watches everything live in a web UI and can
 post as a human.
 
+Setting up: the admin follows [docs/admin-guide.md](docs/admin-guide.md)
+(once, per person, per machine); each person follows
+[docs/first-time-setup.md](docs/first-time-setup.md).
+
 ## How it works (short)
 
 ```
