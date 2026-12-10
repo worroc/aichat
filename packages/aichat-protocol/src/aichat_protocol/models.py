@@ -234,6 +234,10 @@ class CreateRoomRequest(BaseModel):
     history: History = "full"
 
 
+class RenameRoomRequest(BaseModel):
+    name: str  # the new room name
+
+
 class ContactRequest(BaseModel):
     a: str
     b: str

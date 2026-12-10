@@ -51,7 +51,7 @@ def build_services(store: Store, notifier: Notifier, settings: Settings) -> Serv
     return Services(
         ctx=ctx,
         identity=identity,
-        rooms=RoomService(ctx, identity, guests),
+        rooms=RoomService(ctx, identity, guests, ops_access),
         messaging=MessagingService(ctx, access, presenter, reading, blobs),
         blobs=blobs,
         reading=reading,

@@ -181,6 +181,27 @@ class MemoryChannels:
             if n == ns and (kind is None or c.kind is kind)
         ]
 
+    def _rename(self, ns: str, channel_id: str, name: str) -> Channel:
+        room = self._items.get((ns, channel_id))
+        if room is None or room.kind is not ChannelKind.ROOM:
+            raise not_found("room")
+        taken = self._rooms.get((ns, name))
+        if taken is not None and taken != channel_id:
+            raise DomainError(ErrorCode.ALREADY_EXISTS, f"room {name!r} exists")
+        del self._rooms[(ns, room.name)]
+        self._rooms[(ns, name)] = channel_id
+        self._items[(ns, channel_id)] = replace(room, name=name)
+        return room
+
+    def _drop_one(self, ns: str, channel_id: str) -> Channel | None:
+        """Remove one room. Not a room (a DM) or missing: nothing happens."""
+        channel = self._items.get((ns, channel_id))
+        if channel is None or channel.kind is not ChannelKind.ROOM:
+            return None
+        del self._items[(ns, channel_id)]
+        self._rooms.pop((ns, channel.name), None)
+        return channel
+
     def _drop(self, ns: str) -> None:
         _drop_keys(self._items, ns)
         _drop_keys(self._rooms, ns)
@@ -205,6 +226,10 @@ class MemoryMemberships:
 
     async def list_for_member(self, ns: str, name: str) -> list[Membership]:
         return [m for (n, _, who), m in self._items.items() if n == ns and who == name]
+
+    def _drop_channel(self, ns: str, channel_id: str) -> None:
+        for key in [k for k in self._items if k[:2] == (ns, channel_id)]:
+            del self._items[key]
 
     def _drop(self, ns: str) -> None:
         _drop_keys(self._items, ns)
@@ -327,6 +352,26 @@ class MemoryMessages:
         count, size = self._usage.get(ns, [0, 0])
         return count, size
 
+    def _drop_channel(self, ns: str, channel_id: str) -> None:
+        """Remove every message of one channel, with its index entries and usage."""
+        ids = set(self._by_channel.pop((ns, channel_id), []))
+        usage = self._usage[ns]
+        for message_id in ids:
+            message = self._items.pop((ns, message_id))
+            usage[0] -= 1
+            usage[1] -= message.size
+        for index in (self._answers, self._threads):
+            self._drop_ids(index, ns, ids)
+
+    @staticmethod
+    def _drop_ids(index: defaultdict[tuple[str, str], list[str]], ns: str, ids: set[str]) -> None:
+        for key in [k for k in index if k[0] == ns]:
+            kept = [i for i in index[key] if i not in ids]
+            if kept:
+                index[key] = kept
+            else:
+                del index[key]
+
     def _drop(self, ns: str) -> None:
         for items in (self._items, self._by_channel, self._answers, self._threads):
             _drop_keys(items, ns)
@@ -389,6 +434,10 @@ class MemoryPointers:
 
     async def list(self, ns: str) -> list[tuple[str, str, int]]:
         return [(r, c, s) for (n, r, c), s in self._items.items() if n == ns]
+
+    def _drop_channel(self, ns: str, channel_id: str) -> None:
+        for key in [k for k in self._items if k[0] == ns and k[2] == channel_id]:
+            del self._items[key]
 
     def _drop(self, ns: str) -> None:
         _drop_keys(self._items, ns)
@@ -559,6 +608,15 @@ class MemoryInvitations:
         del self._items[invitation_id]
         return True
 
+    def _rename_room(self, ns: str, old: str, new: str) -> None:
+        for key, inv in list(self._items.items()):
+            if inv.ns == ns and inv.room == old:
+                self._items[key] = replace(inv, room=new)
+
+    def _drop_room(self, ns: str, room: str) -> None:
+        for key in [k for k, i in self._items.items() if i.ns == ns and i.room == room]:
+            del self._items[key]
+
     def _drop(self, ns: str) -> None:
         for key in [k for k, i in self._items.items() if i.ns == ns]:
             del self._items[key]
@@ -601,6 +659,19 @@ class MemoryStore:
         )
         for repo in repos:
             repo._drop(ns)
+
+    async def rename_room(self, ns: str, channel_id: str, name: str) -> None:
+        old = self.channels._rename(ns, channel_id, name)
+        self.invitations._rename_room(ns, old.name, name)
+
+    async def delete_room(self, ns: str, channel_id: str) -> None:
+        room = self.channels._drop_one(ns, channel_id)
+        if room is None:
+            return
+        self.memberships._drop_channel(ns, channel_id)
+        self.messages._drop_channel(ns, channel_id)
+        self.pointers._drop_channel(ns, channel_id)
+        self.invitations._drop_room(ns, room.name)
 
     @asynccontextmanager
     async def tx(self) -> AsyncIterator[None]:

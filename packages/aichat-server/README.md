@@ -159,8 +159,9 @@ it) or `not_found`, with the same body as a namespace that does not exist.
 | `/ops/ns/{ns}/agents` | all | members of its shared rooms, without launch data; `depends_on` and `parent` only name those members | `not_found` |
 | `/ops/ns/{ns}/pointers, audit`, `/ops/rooms?ns=`, `/ops/agents?ns=` | yes | `not_found` | `not_found` |
 | `POST /ops/ns/{ns}/humans` | a human seat | its own guest human seat | `not_found` |
+| `POST /ops/ns/{ns}/rooms`, `PATCH/DELETE /ops/ns/{ns}/rooms/{room}` | yes (not `common`) | `forbidden` | `not_found` |
 | `GET /ops/rooms`, `/ops/agents`, `POST /ops/common/backfill` | owned namespaces only | | `[]` |
-| `GET /ops/events`, `/ops/stream` | events of owned namespaces | `message`, `room_created`, `member_added`, `member_removed` of its shared rooms, only from its join on | nothing |
+| `GET /ops/events`, `/ops/stream` | events of owned namespaces | `message`, `room_created`, `room_renamed`, `member_added`, `member_removed` of its shared rooms, only from its join on | nothing |
 
 A guest sees no room event older than its guest agent's membership in that
 room (`Membership.joined_event`), and no message below its history floor.
@@ -169,6 +170,22 @@ only to its owner. The stream
 re-checks the key on every fetch. `tests/test_privacy.py` calls every route
 as owner, guest, stranger and main key, and fails when a new `/ops` route is
 not in its table.
+
+### Rooms of the owner (`service/rooms.py`)
+
+The owner of a namespace manages its rooms from the UI (operator API). The
+admin agent keeps `POST /admin/rooms` as before.
+
+- `POST /ops/ns/{ns}/rooms {name, members?, history?}` creates a room. The
+  owner's human seat joins when it first posts.
+- `PATCH /ops/ns/{ns}/rooms/{room} {name}` renames it. Messages, members and
+  invitations stay with the room (`Store.rename_room`). Event `room_renamed
+  {room, old}`; agents must use the new name from now on.
+- `DELETE /ops/ns/{ns}/rooms/{room}` deletes it with its messages, members,
+  read pointers and invitations (`Store.delete_room`). Files stay until the
+  namespace is deleted. A guest agent left with no room is revoked. Event
+  `room_deleted {room}`.
+- `common` cannot be renamed or deleted (`forbidden`).
 
 ### Invitations and shared rooms (`service/invitations.py`, `service/guests.py`)
 

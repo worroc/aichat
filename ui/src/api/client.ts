@@ -298,6 +298,13 @@ const seg = encodeURIComponent;
 
 // --- operator API ----------------------------------------------------------------
 
+export interface RoomOut {
+  name: string;
+  members: string[];
+  history: History;
+  shared_with: string[];
+}
+
 export interface MessageQuery {
   channel_id?: string;
   sender?: string;
@@ -329,6 +336,12 @@ export const opsApi = {
   // since/until: ISO times; until is not included
   audit: (ns: string, limit = 200, since?: string, until?: string) =>
     ops<AuditOut[]>("GET", `/ns/${seg(ns)}/audit${query({ limit, since, until })}`),
+  // Rooms of one of your namespaces (owner). `common` cannot be renamed or deleted.
+  createRoom: (ns: string, name: string) => ops<RoomOut>("POST", `/ns/${seg(ns)}/rooms`, { name }),
+  renameRoom: (ns: string, room: string, name: string) =>
+    ops<RoomOut>("PATCH", `/ns/${seg(ns)}/rooms/${seg(room)}`, { name }),
+  /** Deletes the room with all its messages. Guest agents left with no room are revoked. */
+  deleteRoom: (ns: string, room: string) => ops<{ deleted: string }>("DELETE", `/ns/${seg(ns)}/rooms/${seg(room)}`),
   /** Owner: a human named `name`. Guest: the hub picks the name of your guest seat. */
   createHuman: (ns: string, name: string) => ops<HumanResponse>("POST", `/ns/${seg(ns)}/humans`, { name }),
   whoami: () => ops<OperatorWhoAmI>("GET", "/whoami"),

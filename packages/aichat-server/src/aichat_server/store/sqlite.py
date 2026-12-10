@@ -154,6 +154,9 @@ NS_TABLES = (
     ("namespaces", "id"),
 )
 
+# Tables cleared by Store.delete_room (each has ns and channel_id columns).
+ROOM_TABLES = ("memberships", "messages", "pointers")
+
 # Columns added after a table was first shipped: (table, column, definition).
 # Db.__init__ adds the ones an older database file lacks.
 ADDED_COLUMNS = (
@@ -1204,6 +1207,42 @@ class SqliteStore:
         with self._db.write():
             for table, column in NS_TABLES:
                 self._db.run(f"DELETE FROM {table} WHERE {column} = ?", ns)
+
+    async def rename_room(self, ns: str, channel_id: str, name: str) -> None:
+        await self._db.call(self._rename_room, ns, channel_id, name)
+
+    def _rename_room(self, ns: str, channel_id: str, name: str) -> None:
+        with self._db.write():
+            room = self._room(ns, channel_id)
+            if room is None:
+                raise not_found("room")
+            taken = self._db.one(
+                "SELECT id FROM channels WHERE ns = ? AND name = ? AND kind = 'room'", ns, name
+            )
+            if taken is not None and taken["id"] != channel_id:
+                raise DomainError(ErrorCode.ALREADY_EXISTS, f"room {name!r} exists")
+            self._db.run("UPDATE channels SET name = ? WHERE ns = ? AND id = ?", name, ns, channel_id)
+            self._db.run(
+                "UPDATE invitations SET room = ? WHERE ns = ? AND room = ?", name, ns, room["name"]
+            )
+
+    async def delete_room(self, ns: str, channel_id: str) -> None:
+        await self._db.call(self._delete_room, ns, channel_id)
+
+    def _delete_room(self, ns: str, channel_id: str) -> None:
+        with self._db.write():
+            room = self._room(ns, channel_id)
+            if room is None:
+                return
+            for table in ROOM_TABLES:
+                self._db.run(f"DELETE FROM {table} WHERE ns = ? AND channel_id = ?", ns, channel_id)
+            self._db.run("DELETE FROM invitations WHERE ns = ? AND room = ?", ns, room["name"])
+            self._db.run("DELETE FROM channels WHERE ns = ? AND id = ?", ns, channel_id)
+
+    def _room(self, ns: str, channel_id: str) -> sqlite3.Row | None:
+        return self._db.one(
+            "SELECT * FROM channels WHERE ns = ? AND id = ? AND kind = 'room'", ns, channel_id
+        )
 
     @asynccontextmanager
     async def tx(self) -> AsyncIterator[None]:

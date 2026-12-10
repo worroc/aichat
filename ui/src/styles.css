@@ -1138,6 +1138,14 @@ button.outline:hover:not(:disabled) {
   background: var(--accent);
   color: var(--accent-text);
 }
+button.outline.danger {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+button.outline.danger:hover:not(:disabled) {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
 .shared-icon {
   display: inline-flex;
   align-items: center;

@@ -11,6 +11,7 @@ import { EventLog } from "../components/EventLog";
 import { ErrorBox } from "../components/ErrorBox";
 import { HumanPanel } from "../components/HumanPanel";
 import { NamespaceHeader } from "../components/NamespaceLabels";
+import { NewRoomButton } from "../components/RoomAdmin";
 import { SharedIcon, sharedTitle } from "../components/SharedIcon";
 import { ThreadView } from "../components/ThreadView";
 import { forgetHuman, useHuman } from "../lib/human";
@@ -99,6 +100,7 @@ function Sidebar(props: {
         ))}
       </ul>
       <ChannelLinks ns={route.ns} title="Rooms" channels={channels.filter((c) => c.kind === "room")} active={active} />
+      <NewRoomButton ns={route.ns} />
       <ChannelLinks
         ns={route.ns}
         title="Direct"

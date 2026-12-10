@@ -113,6 +113,28 @@ async def channels(ns: str, op: OperatorCaller, services: ServicesDep):
     return await services.ops.channels(op, ns)
 
 
+@router.post("/ns/{ns}/rooms", response_model=wire.RoomOut)
+async def create_room(
+    ns: str, req: wire.CreateRoomRequest, op: OperatorCaller, services: ServicesDep
+):
+    """The owner creates a room."""
+    return await services.rooms.owner_create(op, ns, req)
+
+
+@router.patch("/ns/{ns}/rooms/{room}", response_model=wire.RoomOut)
+async def rename_room(
+    ns: str, room: str, req: wire.RenameRoomRequest, op: OperatorCaller, services: ServicesDep
+):
+    """The owner renames a room (not ``common``)."""
+    return await services.rooms.owner_rename(op, ns, room, req)
+
+
+@router.delete("/ns/{ns}/rooms/{room}")
+async def delete_room(ns: str, room: str, op: OperatorCaller, services: ServicesDep) -> dict:
+    """The owner deletes a room (not ``common``) with all its messages."""
+    return {"deleted": await services.rooms.owner_delete(op, ns, room)}
+
+
 @router.get("/ns/{ns}/messages", response_model=wire.MessagesPage)
 async def messages(
     ns: str,

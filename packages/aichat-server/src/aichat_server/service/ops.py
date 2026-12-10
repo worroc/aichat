@@ -43,7 +43,7 @@ NAMESPACE_DELETED = "namespace_deleted"
 # Events a guest person sees, for its shared rooms only, and only from its join on:
 # messages above its history floor, room events (data "room" = the room name) above its
 # event floor.
-GUEST_EVENTS = {"message", "room_created", "member_added", "member_removed"}
+GUEST_EVENTS = {"message", "room_created", "room_renamed", "member_added", "member_removed"}
 
 
 def event_out(event: Event) -> wire.EventOut:

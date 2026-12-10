@@ -389,7 +389,7 @@ async def test_operator_keys_by_hash_and_person(make_store):
 def _invitation(inv_id: str, ns: str = "ns1", person: str = "ari", **kw) -> Invitation:
     now = datetime.now(UTC)
     return Invitation(
-        id=inv_id, ns=ns, room="dev", person=person, agent_name="ari-guest", message="hi",
+        id=inv_id, ns=ns, room=kw.pop("room", "dev"), person=person, agent_name="ari-guest", message="hi",
         inviter="ilya", created_at=kw.pop("created_at", now), expires_at=now, **kw,
     )
 
@@ -504,3 +504,57 @@ async def test_audit_time_range(make_store):
     assert await actions(since=base + timedelta(days=1), limit=2) == ["d3", "d4"]  # the newest
     plus2 = timezone(timedelta(hours=2))  # the same instant in another zone
     assert await actions(since=(base + timedelta(days=4)).astimezone(plus2)) == ["d4"]
+
+
+async def _room_with_data(store, ns: str, cid: str) -> None:
+    """A room named ``cid`` with a member, a question and its answer, a pointer and an invitation."""
+    await _room(store, ns=ns, cid=cid)
+    await store.memberships.add(ns, Membership(ns=ns, channel_id=cid, name="a", joined_seq=0))
+    question = await store.messages.add(ns, _msg(cid=cid, kind=MsgKind.QUESTION))
+    await store.messages.add_answer(ns, _msg(cid=cid, sender="b", reply_to=question.id, thread_id=question.id))
+    await store.pointers.advance(ns, "a", cid, 2)
+    await store.invitations.add(ns, _invitation(f"{ns}-{cid}", ns=ns, room=cid))
+
+
+async def test_rename_room_moves_invitations(make_store):
+    store = make_store()
+    await _room_with_data(store, "ns1", "c1")
+    await store.rename_room("ns1", "c1", "dev")
+    assert await store.channels.get_room("ns1", "c1") is None
+    assert (await store.channels.get_room("ns1", "dev")).id == "c1"
+    assert (await store.invitations.get("ns1", "ns1-c1")).room == "dev"
+    assert await store.messages.last_seq("ns1", "c1") == 2
+
+
+async def test_rename_room_refuses_a_taken_name(make_store):
+    store = make_store()
+    await _room(store, cid="c1")
+    await _room(store, cid="c2")
+    with pytest.raises(DomainError) as err:
+        await store.rename_room("ns1", "c1", "c2")
+    assert err.value.code is ErrorCode.ALREADY_EXISTS
+    assert (await store.channels.get_room("ns1", "c1")).id == "c1"
+    with pytest.raises(DomainError) as err:
+        await store.rename_room("ns1", "missing", "x")
+    assert err.value.code is ErrorCode.NOT_FOUND
+
+
+async def test_delete_room_removes_only_that_room(make_store):
+    store = make_store()
+    await _room_with_data(store, "ns1", "c1")
+    await _room_with_data(store, "ns1", "c2")
+    await _room_with_data(store, "ns2", "c1")
+    await store.delete_room("ns1", "c1")
+    assert await store.channels.get("ns1", "c1") is None
+    assert await store.channels.get_room("ns1", "c1") is None
+    assert await store.memberships.list_for_channel("ns1", "c1") == []
+    assert await store.messages.search("ns1", MessageFilter(channel_id="c1")) == []
+    assert await store.messages.last_seq("ns1", "c1") == 0
+    assert [p for p in await store.pointers.list("ns1") if p[1] == "c1"] == []
+    assert await store.invitations.get("ns1", "ns1-c1") is None
+    assert await store.messages.usage("ns1") == (2, 4)
+    assert len(await store.messages.search("ns1", MessageFilter(channel_id="c2"))) == 2
+    assert await store.invitations.get("ns1", "ns1-c2") is not None
+    assert await store.messages.usage("ns2") == (2, 4)
+    await _room(store, cid="c1")  # the name is free again
+    await store.delete_room("ns1", "missing")  # no-op

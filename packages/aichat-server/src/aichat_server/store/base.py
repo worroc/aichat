@@ -221,6 +221,18 @@ class Store(Protocol):
         """Remove the namespace and everything stored in it (invitations too)."""
         ...
 
+    async def rename_room(self, ns: str, channel_id: str, name: str) -> None:
+        """Rename a room and move its invitations to the new name, atomically.
+        Raises ``already_exists`` when another room has ``name``, ``not_found`` when
+        the room is missing."""
+        ...
+
+    async def delete_room(self, ns: str, channel_id: str) -> None:
+        """Remove a room with its memberships, messages, pointers and invitations,
+        atomically. Blobs stay (they live until the namespace is deleted). A missing
+        room is a no-op."""
+        ...
+
     def tx(self) -> AbstractAsyncContextManager[None]:
         """Group several writes. Callers validate first, then write."""
         ...
