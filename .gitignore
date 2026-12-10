@@ -8,3 +8,4 @@ ui/dist/
 
 # GCP install settings (project names, secrets)
 deploy/gcp/config.env
+tmp/
