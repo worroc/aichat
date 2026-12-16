@@ -3,9 +3,11 @@ import type { HumanResponse, MessageMetadata, MessageOut, Ref } from "../api/cli
 import { humanApi, opsApi } from "../api/client";
 import { useRoute } from "../lib/router";
 import { fileGone, goneText, saveFile } from "../lib/files";
+import { isSendKey, sendHint } from "../lib/keys";
 import { useLaneStyle } from "../lib/lanes";
 import { fullTime, clockTime, untilTime } from "../lib/time";
 import { useNow } from "../lib/useNow";
+import { SendButton } from "./Composer";
 import { ErrorBox } from "./ErrorBox";
 import { IconButton } from "./Icon";
 import { TrashButton } from "./TrashButton";
@@ -185,14 +187,19 @@ function AnswerForm({ question, human, onDone }: { question: MessageOut; human: 
       setBusy(false);
     }
   };
-  // Like the composer: Enter sends, Shift+Enter adds a line (not while an input method composes); Escape cancels.
+  // Leaving drops the typed text, so ask first when there is any.
+  const cancel = () => {
+    if (text.trim() && !window.confirm("Discard this answer?")) return;
+    onDone();
+  };
+  // Like the composer: Enter sends, Shift+Enter adds a line; Escape cancels.
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Escape") {
       e.preventDefault();
-      onDone();
+      cancel();
       return;
     }
-    if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+    if (!isSendKey(e)) return;
     e.preventDefault();
     void submit(e);
   };
@@ -209,10 +216,11 @@ function AnswerForm({ question, human, onDone }: { question: MessageOut; human: 
       />
       <div className="row">
         <span id={hintId} className="muted small" aria-live="polite">
-          {busy ? "Sending…" : "Enter to send, Shift+Enter for a new line, Esc to cancel"}
+          {busy ? "Sending…" : sendHint(", Esc to cancel")}
         </span>
         <span className="grow" />
-        <IconButton icon="close" label="Cancel the answer" onClick={onDone} />
+        <SendButton disabled={busy || !text.trim()} />
+        <IconButton icon="close" label="Cancel the answer" onClick={cancel} />
       </div>
       <ErrorBox error={error} onClose={() => setError(null)} />
     </form>
@@ -248,7 +256,7 @@ export function MessageItem({ m, human, onOpenThread, showChannel, destination, 
   const pinned = !!m.metadata?.pinned;
   const classes = ["msg", `msg-${m.kind}`, painted && "painted", pinned && "pinned-msg"].filter(Boolean).join(" ");
   return (
-    <li className={classes} style={{ ...laneStyle(m.sender, m.sender_role), ...painted }}>
+    <li className={classes} data-seq={m.seq} style={{ ...laneStyle(m.sender, m.sender_role), ...painted }}>
       <div className="msg-head">
         {marker && (
           <span className={`marker marker-${marker}`} title={marker === "reply" ? "response" : "new message"}>

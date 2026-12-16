@@ -1122,12 +1122,14 @@ body.resizing {
     border-right: none;
     border-bottom: 1px solid var(--hairline);
   }
-  /* one column: the page scrolls as a whole, so the transcript is not squeezed between sidebar and composer */
+  /* one column: the page scrolls as a whole, so the transcript is not squeezed between sidebar and
+     composer. The transcript keeps its own scroll box, so it can still follow new messages. */
   .channel.chat {
     height: auto;
   }
   .chat-scroll {
-    overflow-y: visible;
+    flex: none;
+    max-height: 70dvh;
   }
   .content {
     overflow-y: visible;

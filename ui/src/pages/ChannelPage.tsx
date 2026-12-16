@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { opsApi, type ChannelOut, type HumanResponse, type MessageOut, type OpsIdentityOut } from "../api/client";
 import { Composer, type Target } from "../components/Composer";
 import { ErrorBox } from "../components/ErrorBox";
@@ -113,6 +113,11 @@ function SharedLine({ channel }: { channel: ChannelOut }) {
   );
 }
 
+/** Where an element sits from the top of the visible part of a scroll box, in pixels. */
+function topIn(box: HTMLElement, el: HTMLElement): number {
+  return el.getBoundingClientRect().top - box.getBoundingClientRect().top;
+}
+
 export function ChannelPage({ ns, channelId, channel, agents, human, version, owner }: Props) {
   const isRoom = channel?.kind === "room";
   const invitations = useAsync(
@@ -150,7 +155,8 @@ export function ChannelPage({ ns, channelId, channel, agents, human, version, ow
   // (the bottom, or the top when newest first). Scrolled away to read, it stays put.
   const scroller = useRef<HTMLDivElement>(null);
   const atNewest = useRef(true);
-  const keepFromBottom = useRef<number | null>(null); // set while older messages load in above
+  // While older messages load in above: the message on top and its distance from the box's top.
+  const anchor = useRef<{ seq: string; top: number } | null>(null);
   const onScroll = () => {
     const box = scroller.current;
     if (!box) return;
@@ -164,7 +170,8 @@ export function ChannelPage({ ns, channelId, channel, agents, human, version, ow
     try {
       const page = await opsApi.messages(ns, { ...filter, before_seq: loaded[0].seq, limit: PAGE });
       const box = scroller.current;
-      if (box && !newestFirst) keepFromBottom.current = box.scrollHeight - box.scrollTop;
+      const first = box?.querySelector<HTMLElement>(".messages > li[data-seq]");
+      if (box && first && !newestFirst) anchor.current = { seq: first.dataset.seq!, top: topIn(box, first) };
       setOlder({ messages: [...page.messages, ...(older?.messages ?? [])], hasMore: page.has_more });
     } catch (exc) {
       setOlderError(exc);
@@ -187,13 +194,30 @@ export function ChannelPage({ ns, channelId, channel, agents, human, version, ow
       shownKey.current = viewKey;
       atNewest.current = true;
     }
-    if (keepFromBottom.current !== null) {
-      box.scrollTop = box.scrollHeight - keepFromBottom.current; // older messages above: keep your place
-      keepFromBottom.current = null;
+    if (anchor.current !== null) {
+      // Older messages above: keep the same message where it was, even if new ones came in below.
+      const { seq, top } = anchor.current;
+      anchor.current = null;
+      const same = box.querySelector<HTMLElement>(`.messages > li[data-seq="${seq}"]`);
+      if (same) box.scrollTop += topIn(box, same) - top;
       return;
     }
     if (atNewest.current) box.scrollTop = newestFirst ? 0 : box.scrollHeight;
   }, [newest, older, viewKey, newestFirst, messages.length]);
+
+  // Messages can grow after they are shown (sender icons, files, fonts load): stay at the newest
+  // end while the view is there.
+  useEffect(() => {
+    const box = scroller.current;
+    const list = box?.querySelector(".messages");
+    if (!box || !list) return;
+    const follow = new ResizeObserver(() => {
+      if (atNewest.current && anchor.current === null) box.scrollTop = newestFirst ? 0 : box.scrollHeight;
+    });
+    follow.observe(list);
+    follow.observe(box); // the composer grew or the window changed
+    return () => follow.disconnect();
+  }, [newestFirst, viewKey]);
 
   const senders = [...new Set([...agents.map((a) => a.name), ...(channel?.members ?? [])])].sort();
   const target = composerTarget(channelId, channel, human);

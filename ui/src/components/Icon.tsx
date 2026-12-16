@@ -102,7 +102,8 @@ const PATHS: Record<string, ReactNode> = {
       <path d="M7 9.5l3 2.5-3 2.5M12.5 15h4.5" />
     </>
   ),
-  providerGemini: <path d="M12 2.5c.6 5 4.5 8.9 9.5 9.5-5 .6-8.9 4.5-9.5 9.5-.6-5-4.5-8.9-9.5-9.5 5-.6 8.9-4.5 9.5-9.5z" />,
+  // two plain sparks: a generic mark, not the shape of Google's Gemini star
+  providerGemini: <path d="M9 3v12M3 9h12M5 5l8 8M13 5l-8 8M18 14v6M15 17h6" />,
   bot: (
     <>
       <rect x="4" y="8" width="16" height="12" rx="3" />
