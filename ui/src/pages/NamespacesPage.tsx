@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { opsApi, type NamespaceOut } from "../api/client";
 import { ErrorBox } from "../components/ErrorBox";
-import { CopyRefButton } from "../components/CopyRefButton";
+import { CopyButton } from "../components/CopyButton";
+import { IconButton } from "../components/Icon";
 import { CreateNamespaceDialog } from "../components/CreateNamespaceDialog";
 import { namespaceLabel } from "../components/NamespaceLabels";
 import { TagEditor } from "../components/TagEditor";
-import { WordSearch } from "../components/WordSearch";
+import { HandleWords } from "../components/HandleWords";
 import { clearHumanTokens } from "../lib/human";
 import { useLive } from "../lib/live";
 import { href } from "../lib/router";
@@ -92,31 +93,31 @@ function NamespaceRow({
           </span>
           <span title={ns.created_at}>created {relativeTime(ns.created_at, now)}</span>
         </div>
-        {open && (
-          <div className="ns-item-details">
+        <div className={open ? "ns-item-details" : "ns-item-tags"}>
+          <IconButton
+            icon={open ? "check" : "edit"}
+            label={open ? "Done editing tags" : "Edit tags"}
+            tone="accent"
+            pressed={open}
+            onClick={onToggle}
+          />
+          {open ? (
             <RowTags ns={ns} known={known} onError={onError} />
-            <WordSearch handle={ns.handle} />
-          </div>
-        )}
-        {!open && ns.tags.length > 0 && (
-          <div className="ns-item-tags">
-            {ns.tags.map((t) => (
+          ) : (
+            ns.tags.map((t) => (
               <span key={t} className="tag">
                 {t}
               </span>
-            ))}
-          </div>
-        )}
+            ))
+          )}
+        </div>
       </div>
       <div className="ns-item-side">
-        <button type="button" className="handle-toggle" aria-expanded={open} title={open ? "Hide tags and search" : "Edit tags, search the handle"} onClick={onToggle}>
-          <code>{ns.handle || ns.id}</code>
-          <span className="expander" aria-hidden="true">
-            {open ? "▾" : "▸"}
-          </span>
-        </button>
+        <span className="ns-handle">
+          {ns.handle ? <HandleWords handle={ns.handle} /> : <code>{ns.id}</code>}
+          <CopyButton text={`${ns.handle || ns.id} (${ns.id})`} label="Copy handle and id" />
+        </span>
         <span className="row-actions">
-          <CopyRefButton text={`${ns.handle || ns.id} (${ns.id})`} label="Copy handle and id" />
           <DeleteButton ns={ns} onError={onError} />
         </span>
       </div>

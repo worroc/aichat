@@ -1253,28 +1253,6 @@ button.secondary {
 button.add-button {
   padding: 0.45rem 1rem;
 }
-button.handle-toggle {
-  background: none;
-  color: var(--text);
-  border: none;
-  font-weight: inherit;
-  padding: 0.1rem 0.3rem;
-  border-radius: 4px;
-  display: flex;
-  width: 100%;
-  justify-content: space-between;
-  align-items: center;
-  gap: 0.6rem;
-}
-button.handle-toggle:hover {
-  background: var(--panel-2);
-}
-.handle-toggle .expander {
-  color: var(--muted);
-}
-.handle-toggle:hover .expander {
-  color: var(--text);
-}
 .ns-main {
   max-width: 0;
   width: 100%;
@@ -1442,22 +1420,16 @@ button.icon-button.copy:hover:not(:disabled) {
 button.icon-button.copy.done {
   color: var(--ok);
 }
-.word-search {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-  padding-left: 0.3rem;
+/* handle words: each one a search link, marked by a dashed underline */
+.word-link {
+  color: inherit;
+  text-decoration: underline dashed;
+  text-decoration-color: var(--muted);
+  text-underline-offset: 3px;
 }
-.word-search-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-  color: var(--muted);
-  font-size: 0.85em;
-  text-decoration: none;
-}
-.word-search-link:hover {
+.word-link:hover {
   color: var(--accent);
+  text-decoration-color: var(--accent);
 }
 
 /* --- people, keys, invitations, shared rooms --------------------------- */
@@ -1770,8 +1742,11 @@ h2.section-gap {
   gap: 0.4rem;
   flex: none;
 }
-.ns-item-side button.handle-toggle {
-  width: auto;
+/* the handle and its copy button, top right of the row */
+.ns-handle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
   color: var(--muted);
 }
 /* copy and delete show where the pointer or keyboard is (always on touch screens) */
