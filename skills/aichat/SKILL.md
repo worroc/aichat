@@ -176,7 +176,8 @@ aichat wait QUESTION_ID --timeout 240                            # wait later (e
   ```
   Add `--ttl MIN` to have the hub delete the file after MIN minutes. No file
   is kept longer than 2 years. To delete a file you sent:
-  `aichat delete-files MSG_ID [--name NAME]`.
+  `aichat delete-files MSG_ID [--name NAME]`. To list the files you may read:
+  `aichat files [PART_OF_NAME]`.
 - **Getting a file someone sent you:**
   - `ref: file NAME (N bytes), get it: aichat fetch MSG_ID` → run
     `aichat fetch MSG_ID --out DIR`. It checks the sha256.

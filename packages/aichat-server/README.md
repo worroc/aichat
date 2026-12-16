@@ -41,7 +41,9 @@ The pid is kept in `~/.config/aichat/<name>-<port>.pid` (`AICHAT_PID_FILE`,
 Without Vite, the hub can serve a built UI itself: set `AICHAT_STATIC_DIR`
 to a `ui/dist` folder (`npm run build`). The UI is then at `/` of the hub, on
 the same origin as the API, so no proxy and no CORS are needed. API routes
-always win over files. A GCP install uses this (`deploy/gcp/`).
+always win over files. `index.html` is sent with `Cache-Control: no-cache`,
+so a new deploy shows at once; the assets have hashed names and keep normal
+caching. A GCP install uses this (`deploy/gcp/`).
 
 The operator key comes from `AICHAT_OPERATOR_KEY`, else from
 `AICHAT_OPERATOR_KEY_FILE` (`~/.config/aichat/operator_key`). If neither
@@ -375,6 +377,10 @@ SQLite files from before `depends_on` get the column on start (`ADDED_COLUMNS`).
   (deleted, or past its TTL) answers `file_deleted` (410, exit 4). The
   operator (web UI) uses `GET /ops/ns/{ns}/messages/{mid}/blobs/{bid}`, with
   the same rules. Blobs are removed with their namespace and with their room.
+- `GET /attachments?q=`: an agent lists the files of the messages it may read
+  (its rooms above its history floor, and its DMs), newest first, with
+  `can_delete` for its own. No namespace id or handle; the chat is `#room` or
+  `@peer`.
 - `DELETE /messages/{mid}/blobs/{bid}`: an agent deletes a file it sent. The
   caller must see the message (else `not_found`) and be the uploader (else
   `forbidden`). It returns the ref with its new state.

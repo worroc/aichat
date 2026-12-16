@@ -16,8 +16,11 @@ def test_serves_index_and_assets(tmp_path):
     (tmp_path / "assets").mkdir()
     (tmp_path / "assets" / "app.js").write_text("console.log(1)")
     with TestClient(_app(str(tmp_path))) as client:
-        assert client.get("/").text == "<html>ui</html>"
-        assert client.get("/assets/app.js").text == "console.log(1)"
+        index = client.get("/")
+        assert index.text == "<html>ui</html>" and index.headers["cache-control"] == "no-cache"
+        asset = client.get("/assets/app.js")
+        assert asset.text == "console.log(1)" and "cache-control" not in asset.headers
+        assert client.get("/index.html").headers["cache-control"] == "no-cache"
 
 
 def test_api_routes_win(tmp_path):

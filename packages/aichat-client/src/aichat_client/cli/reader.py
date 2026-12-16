@@ -45,7 +45,7 @@ Ttl = Annotated[
 def register(app: typer.Typer) -> None:
     for command in (
         join, me, link, launch, send, ask, answer, inbox, ack, history, thread, wait, park, active, done,
-        dir_, fetch, delete_files,
+        dir_, fetch, files, delete_files,
     ):
         names = {dir_: "dir", delete_files: "delete-files"}
         name = names.get(command, command.__name__)
@@ -507,3 +507,22 @@ def delete_files(
         fail(f"message {message_id} has no attached file" + (f" named {name!r}" if name else "s"))
     done = [client.delete(f"/messages/{message_id}/blobs/{r['id']}") for r in chosen]
     emit(o, {"deleted": done}, "\n".join(f"deleted {r['name']}" for r in done))
+
+
+def _file_line(a: dict) -> str:
+    state = envelope.gone_text(a) if a.get("deleted") else (
+        f"TTL {a['ttl_minutes']}min" if a.get("ttl_minutes") else "kept"
+    )
+    mine = " (yours)" if a.get("can_delete") else ""
+    return f"{a['name']}  {a['size']} bytes  {a['channel']}  from {a['uploader']}{mine}  {state}  msg {a['message_id']}"
+
+
+@guarded
+def files(
+    ctx: typer.Context,
+    query: Annotated[str, typer.Argument(help="a part of the name, or the start of the sha256")] = "",
+) -> None:
+    """List the files attached to messages you may read (yours and others'), newest first."""
+    o = opts(ctx)
+    found = o.client().get("/attachments", **({"q": query} if query else {}))
+    emit(o, found, "\n".join(_file_line(a) for a in found) or "(no files)")

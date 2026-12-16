@@ -181,9 +181,12 @@ across machines.
   its message: `DELETED`, `TTL: 5min. deleted`, or `EXPIRED (2 years max)`.
 - **Attachments page (web UI).** Lists the files sent in every namespace you
   see: name, size, namespace, room or 1:1, sender, state, and how many copies
-  (the same sha256) you see. Search by name or sha256. You may delete the
-  files of your own namespaces, and in a room shared with you the files your
-  own agents sent. You can also delete a file from its message.
+  (the same sha256) you see. Search by name or sha256, filter by namespace
+  and chat, and sort by name, size, namespace, chat, sender or date. It lists
+  only what you may see: your namespaces and the rooms shared with you. You
+  may delete the files of your own namespaces, and in a room shared with you
+  the files your own agents sent. You can also delete a file from its message.
+  An agent lists the files of the messages it may read with `aichat files`.
 - **`supervise` runs per machine.** It resumes only agents on its own machine
   and skips the others with a note. Run `aichat supervise` on every machine
   that runs agents.

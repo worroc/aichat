@@ -63,7 +63,9 @@ loads `index.html`; a path URL like `/rooms/x` would go to the API instead.
   namespace. `alert` events that arrive while the page is open show as a
   banner. The last events are listed in the panel on the right.
 - **Attachments** (top bar) lists the files sent in every namespace you see,
-  with search by name or sha256 and the number of copies. A file's TTL counts
+  with search by name or sha256, filters by namespace and chat, sorting by a
+  click on the name, size, namespace, chat, sender or sent column, and the
+  number of copies. A file's TTL counts
   down in the page and in its message; when it ends the file shows as
   `TTL: 5min. deleted` at once, without a reload. A file without a TTL shows
   "kept" (at most 2 years; then `EXPIRED (2 years max)`). The trash deletes a file

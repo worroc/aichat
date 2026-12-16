@@ -41,7 +41,7 @@ from ..domain import (
 from ..security import Operator, Principal
 from .access import Access, NsView, OpsAccess
 from .context import Ctx, now
-from .present import attachment_out, blob_out, blob_ref_out
+from .present import agent_attachment_out, attachment_out, blob_out, blob_ref_out
 
 NAME_MAX = 200
 TTL_MAX = int(BLOB_MAX_AGE.total_seconds() // 60)  # minutes: no file is kept longer
@@ -167,13 +167,34 @@ class BlobService:
             rows += await self._visible(view)
         at = now()
         copies = Counter(b.sha256 for _, b, _ in rows if b.gone(at) is None)
-        needle = query.strip().lower()
         out = [
             attachment_out(
                 b, view.namespace, c, copies[b.sha256], await self._may_delete(view, b), at
             )
             for view, b, c in rows
-            if not needle or needle in b.name.lower() or b.sha256.startswith(needle)
+            if matches(b, query)
+        ]
+        return sorted(out, key=lambda a: a.created_at, reverse=True)
+
+    async def agent_attachments(self, p: Principal, query: str = "") -> list[wire.AttachmentOut]:
+        """Files attached to messages the agent may read (its rooms, above its history floor,
+        and its DMs), newest first. It may delete the ones it sent."""
+        await self.ctx.identity(p)
+        rows: list[tuple[Blob, Channel]] = []
+        for blob in await self.store.blobs.list(p.ns):
+            if blob.message_id is None:
+                continue
+            try:
+                _, channel, _ = await self.access.message(p, blob.message_id)
+            except DomainError:
+                continue  # a message the agent may not read: its file stays hidden
+            rows.append((blob, channel))
+        at = now()
+        copies = Counter(b.sha256 for b, _ in rows if b.gone(at) is None)
+        out = [
+            agent_attachment_out(b, c, p.name, copies[b.sha256], b.uploader == p.name, at)
+            for b, c in rows
+            if matches(b, query)
         ]
         return sorted(out, key=lambda a: a.created_at, reverse=True)
 
@@ -244,6 +265,12 @@ class BlobService:
         for namespace in await self.store.namespaces.list():
             dropped += await self.store.blobs.purge_expired(namespace.id, at, at - BLOB_MAX_AGE)
         return dropped
+
+
+def matches(blob: Blob, query: str) -> bool:
+    """A part of the name (any case) or the start of the sha256; an empty query matches all."""
+    needle = query.strip().lower()
+    return not needle or needle in blob.name.lower() or blob.sha256.startswith(needle)
 
 
 def _event(blob: Blob, channel: Channel, message: Message | None) -> dict:

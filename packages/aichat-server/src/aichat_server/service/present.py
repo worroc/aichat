@@ -120,8 +120,18 @@ def channel_title(channel: Channel) -> str:
     return " <-> ".join(channel.name.split("|"))
 
 
+def agent_attachment_out(
+    blob: Blob, channel: Channel, viewer: str, copies: int, can_delete: bool, at: datetime
+) -> wire.AttachmentOut:
+    """For an agent: no namespace id or handle; the chat as the agent names it (#room, @peer)."""
+    return attachment_out(blob, None, channel, copies, can_delete, at).model_copy(
+        update={"channel": label(channel, viewer)}
+    )
+
+
 def attachment_out(
-    blob: Blob, namespace: Namespace, channel: Channel, copies: int, can_delete: bool, at: datetime
+    blob: Blob, namespace: Namespace | None, channel: Channel, copies: int, can_delete: bool,
+    at: datetime,
 ) -> wire.AttachmentOut:
     gone = blob.gone(at)
     return wire.AttachmentOut(
@@ -129,7 +139,8 @@ def attachment_out(
         created_at=blob.created_at, ttl_minutes=blob.ttl_minutes, expires_at=blob.expiry,
         deleted=None if gone is None else gone.value,
         deleted_at=blob.deleted_at or (blob.expiry if gone is not None else None),
-        deleted_by=blob.deleted_by, ns_id=namespace.id, handle=namespace.handle,
+        deleted_by=blob.deleted_by, ns_id=namespace.id if namespace else "",
+        handle=namespace.handle if namespace else "",
         channel=channel_title(channel),
         channel_kind="room" if channel.kind is ChannelKind.ROOM else "dm",
         message_id=blob.message_id or "", copies=copies,

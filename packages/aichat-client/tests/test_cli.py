@@ -528,6 +528,18 @@ def test_delete_files(cli, tmp_path):
     assert "gone" in out.output
 
 
+def test_files_lists_what_you_may_read(cli, tmp_path):
+    f = tmp_path / "plan.md"
+    f.write_bytes(b"# plan")
+    _admin(cli)
+    _agent(cli, "bob")
+    mid = cli.json("--profile", "main", "send", "--to", "bob", "see", "--attach", str(f))["message"]["id"]
+    out = cli("--profile", "bob", "files").stdout
+    assert f"plan.md  6 bytes  @main  from main  kept  msg {mid}" in out
+    assert "(yours)" in cli("--profile", "main", "files", "plan").stdout
+    assert "(no files)" in cli("--profile", "bob", "files", "nothing-like-this").stdout
+
+
 def test_envelope_gone_files():
     def msg(ref: dict) -> dict:
         return {

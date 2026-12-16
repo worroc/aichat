@@ -13,6 +13,8 @@ import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from starlette.responses import Response
+from starlette.types import Scope
 
 from . import lifecycle, tls
 from .api import errors
@@ -119,6 +121,18 @@ async def _sweep_forever(services: Services, interval: float) -> None:
             log.info("dropped the data of %d expired file(s)", dropped)
 
 
+class UiFiles(StaticFiles):
+    """The built UI. ``index.html`` is sent with ``Cache-Control: no-cache``: the browser
+    checks it on every load, so a new deploy shows at once. The assets have content hashes
+    in their names, so they keep the default caching."""
+
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        response = await super().get_response(path, scope)
+        if response.media_type == "text/html":
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 def _mount_static(app: FastAPI, folder: str) -> None:
     """Serve a built UI (``ui/dist``) at ``/``. Mounted last, so API routes win."""
     if not folder:
@@ -126,7 +140,7 @@ def _mount_static(app: FastAPI, folder: str) -> None:
     path = Path(folder).expanduser()
     if not (path / "index.html").is_file():
         raise lifecycle.LifecycleError(f"AICHAT_STATIC_DIR {path} has no index.html")
-    app.mount("/", StaticFiles(directory=path, html=True), name="ui")
+    app.mount("/", UiFiles(directory=path, html=True), name="ui")
 
 
 GRACEFUL_SHUTDOWN = 5  # seconds open requests (long-polls, SSE) get before they are closed

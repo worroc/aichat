@@ -221,3 +221,20 @@ async def test_agent_deletes_only_files_it_sent(world):
     assert code_of(await world.worker.get(url)) == "file_deleted"
     (row,) = [a for a in await _page(world, world.owner) if a["id"] == blob["id"]]
     assert row["deleted_by"] == "main"
+
+
+async def test_agent_lists_the_files_of_messages_it_reads(world):
+    mine = await _upload(world.worker, b"from worker", "w.txt")
+    await _send(world.worker, "dev", mine)
+    other = await _upload(world.main, b"from main", "m.txt")
+    await _send(world.main, "dev", other)
+    dm = await _upload(world.main, b"dm", "dm.txt")
+    await world.main.ok("post", "/dm/worker", {"text": "f", "refs": [{"type": "blob", "id": dm["id"]}]})
+    worker = {a["name"]: a for a in await world.worker.ok("get", "/attachments")}
+    assert set(worker) == {"s.txt", "w.txt", "m.txt", "dm.txt"}  # rooms dev and secret, its DM
+    assert worker["w.txt"]["can_delete"] and not worker["m.txt"]["can_delete"]
+    assert worker["dm.txt"]["channel"] == "@main" and worker["m.txt"]["channel"] == "#dev"
+    assert all(a["ns_id"] == "" and a["handle"] == "" for a in worker.values())
+    guest = {a["name"] for a in await world.guest.ok("get", "/attachments")}
+    assert guest == {"w.txt", "m.txt"}  # only the shared room: no private room, no DM
+    assert {a["name"] for a in await world.worker.ok("get", "/attachments?q=W.T")} == {"w.txt"}

@@ -91,6 +91,7 @@ the parent by mistake.
 | `history (--to N \| --room R) [--before SEQ --limit --sender --kind]` | last messages, and paging back |
 | `thread ID` | the whole question/answer chain |
 | `fetch ID [--out DIR] [--force]` | download the files attached to a message; checks the sha256; never overwrites without `--force` |
+| `files [QUERY]` | list the files of messages you may read (QUERY: a part of the name or the start of the sha256); `(yours)` marks the ones you may delete |
 | `delete-files ID [--name N]` | delete the files you attached to your message; the message keeps a trace (`DELETED`) |
 | `launch [--session ID] [--resume-template T] [--cwd DIR] [--command C]` | show, or set, how to reinstate your session (machine, dir, session, resume and start commands). Agents not made by `spawn` (e.g. main) set it themselves |
 | `park [--session ID]`, `active`, `done` | presence. `done` needs an empty inbox; while agents that depend on you work, it parks you and prints who holds you |
