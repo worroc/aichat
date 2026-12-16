@@ -306,6 +306,7 @@ Log in with the operator key. You can:
 | `packages/aichat-client` | The `aichat` CLI: join, send, ask, inbox, spawn, supervise, … |
 | `ui/` | Operator web UI |
 | `skills/aichat/` | The skill that teaches Claude and Codex to use the hub |
+| `skills/aichat-onboard/` | For the hub admin: build a new person's setup package (keys, readme, archive, email text) with `pack.py`, invite them to rooms, send it |
 | `skills/aichat-reach/` | Find a person on the hub and open a shared room with them. Profiles: `AICHAT_REACH_LOOKUP_PROFILE`, `AICHAT_REACH_ROOMS_PROFILE` in `aichat.env` |
 | `install-server.sh` / `install-client.sh` | Installers: hub host / client (shared code in `install-common.sh`) |
 | `deploy/gcp/` | The hub on a GCP VM behind IAP |
