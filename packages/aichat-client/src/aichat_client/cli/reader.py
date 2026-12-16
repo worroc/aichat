@@ -520,7 +520,7 @@ def _file_line(a: dict) -> str:
 @guarded
 def files(
     ctx: typer.Context,
-    query: Annotated[str, typer.Argument(help="a part of the name, or the start of the sha256")] = "",
+    query: Annotated[str, typer.Argument(help="a part of the name or the sender, or the start of the sha256")] = "",
 ) -> None:
     """List the files attached to messages you may read (yours and others'), newest first."""
     o = opts(ctx)

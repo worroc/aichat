@@ -393,7 +393,7 @@ SQLite files from before `depends_on` get the column on start (`ADDED_COLUMNS`).
 - `GET /ops/attachments?q=` lists the files attached to messages the caller
   sees, in every namespace it sees, newest first, with `copies` (live files
   with the same sha256) and `can_delete`. `q` matches a part of the name or
-  the start of the sha256. `DELETE /ops/ns/{ns}/blobs/{bid}` deletes a file:
+  the sender, or the start of the sha256. `DELETE /ops/ns/{ns}/blobs/{bid}` deletes a file:
   the owner any file of the namespace, a guest the files its own agents sent
   (else `forbidden`; a file it cannot see is `not_found`). The data goes, the
   metadata stays, and a `blob_deleted` event goes out (guests get it for

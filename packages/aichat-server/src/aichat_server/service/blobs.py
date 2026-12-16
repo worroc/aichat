@@ -161,7 +161,7 @@ class BlobService:
 
     async def attachments(self, op: Operator, query: str = "") -> list[wire.AttachmentOut]:
         """Files attached to messages the caller sees, in every namespace it sees, newest
-        first. ``query`` matches a part of the name or the start of the sha256."""
+        first. ``query``: see ``matches``."""
         rows: list[tuple[NsView, Blob, Channel]] = []
         for view in await self.ops_access.all_views(op):
             rows += await self._visible(view)
@@ -268,9 +268,12 @@ class BlobService:
 
 
 def matches(blob: Blob, query: str) -> bool:
-    """A part of the name (any case) or the start of the sha256; an empty query matches all."""
+    """A part of the name or of the sender (any case), or the start of the sha256; an empty
+    query matches all."""
     needle = query.strip().lower()
-    return not needle or needle in blob.name.lower() or blob.sha256.startswith(needle)
+    if not needle:
+        return True
+    return needle in blob.name.lower() or needle in blob.uploader.lower() or blob.sha256.startswith(needle)
 
 
 def _event(blob: Blob, channel: Channel, message: Message | None) -> dict:

@@ -163,7 +163,7 @@ async def blob(
 @router.get("/attachments", response_model=list[wire.AttachmentOut])
 async def attachments(op: OperatorCaller, services: ServicesDep, q: str = ""):
     """Files attached to messages in every namespace the caller sees; ``q`` matches a part
-    of the name or the start of the sha256."""
+    of the name or the sender, or the start of the sha256."""
     return await services.blobs.attachments(op, q)
 
 

@@ -238,3 +238,5 @@ async def test_agent_lists_the_files_of_messages_it_reads(world):
     guest = {a["name"] for a in await world.guest.ok("get", "/attachments")}
     assert guest == {"w.txt", "m.txt"}  # only the shared room: no private room, no DM
     assert {a["name"] for a in await world.worker.ok("get", "/attachments?q=W.T")} == {"w.txt"}
+    by_sender = {a["name"] for a in await world.worker.ok("get", "/attachments?q=MAI")}
+    assert by_sender == {"s.txt", "m.txt", "dm.txt"}  # all sent by main

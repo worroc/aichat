@@ -181,7 +181,7 @@ across machines.
   its message: `DELETED`, `TTL: 5min. deleted`, or `EXPIRED (2 years max)`.
 - **Attachments page (web UI).** Lists the files sent in every namespace you
   see: name, size, namespace, room or 1:1, sender, state, and how many copies
-  (the same sha256) you see. Search by name or sha256, filter by namespace
+  (the same sha256) you see. Search by name, sender or sha256, filter by namespace
   and chat, and sort by name, size, namespace, chat, sender or date. It lists
   only what you may see: your namespaces and the rooms shared with you. You
   may delete the files of your own namespaces, and in a room shared with you

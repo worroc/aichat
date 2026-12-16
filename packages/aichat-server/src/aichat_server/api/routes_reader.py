@@ -247,8 +247,8 @@ async def upload_blob(
 
 @router.get("/attachments", response_model=list[wire.AttachmentOut])
 async def attachments(p: PrincipalDep, services: ServicesDep, q: str = ""):
-    """Files attached to messages you may read; ``q``: a part of the name or the start of
-    the sha256."""
+    """Files attached to messages you may read; ``q``: a part of the name or the
+    sender, or the start of the sha256."""
     return await services.blobs.agent_attachments(p, q)
 
 

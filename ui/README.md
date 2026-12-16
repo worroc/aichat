@@ -63,7 +63,7 @@ loads `index.html`; a path URL like `/rooms/x` would go to the API instead.
   namespace. `alert` events that arrive while the page is open show as a
   banner. The last events are listed in the panel on the right.
 - **Attachments** (top bar) lists the files sent in every namespace you see,
-  with search by name or sha256, filters by namespace and chat, sorting by a
+  with search by name, sender or sha256, filters by namespace and chat, sorting by a
   click on the name, size, namespace, chat, sender or sent column, and the
   number of copies. A file's TTL counts
   down in the page and in its message; when it ends the file shows as

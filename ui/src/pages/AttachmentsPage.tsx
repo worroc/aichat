@@ -216,7 +216,7 @@ export function AttachmentsPage({ version }: { version: number }) {
         <input
           className="grow"
           value={input}
-          placeholder="search by name or sha256"
+          placeholder="search by name, sender or sha256"
           onChange={(e) => setInput(e.target.value)}
         />
         <Filters rows={all} ns={ns} chat={chat} onNs={pickNs} onChat={setChat} />
