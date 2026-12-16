@@ -36,14 +36,19 @@ Attach = Annotated[
     list[str] | None,
     typer.Option("--attach", help="send this file through the hub; readers get it with `aichat fetch`"),
 ]
+Ttl = Annotated[
+    int | None,
+    typer.Option("--ttl", min=1, help="minutes until the hub deletes the --attach files (default: kept)"),
+]
 
 
 def register(app: typer.Typer) -> None:
     for command in (
         join, me, link, launch, send, ask, answer, inbox, ack, history, thread, wait, park, active, done,
-        dir_, fetch,
+        dir_, fetch, delete_files,
     ):
-        name = "dir" if command is dir_ else command.__name__
+        names = {dir_: "dir", delete_files: "delete-files"}
+        name = names.get(command, command.__name__)
         app.command(name)(command)
 
 
@@ -171,9 +176,11 @@ def resume_line(data: dict) -> str | None:
     return f"cd {shlex.quote(data['cwd'])} && {line}" if data.get("cwd") else line
 
 
-def _refs(client: HubClient, refs: list[str] | None, attach: list[str] | None) -> list[dict]:
+def _refs(
+    client: HubClient, refs: list[str] | None, attach: list[str] | None, ttl: int | None = None
+) -> list[dict]:
     parsed = [parse_ref(r) for r in refs or []]  # check every --ref before uploading anything
-    return parsed + attach_refs(client, attach)
+    return parsed + attach_refs(client, attach, ttl)
 
 
 def _post_body(text: str, refs: list[dict], reply_to: str | None, **extra: Any) -> dict:
@@ -219,6 +226,7 @@ def send(
     reply_to: Annotated[str | None, typer.Option("--reply-to")] = None,
     ref: Refs = None,
     attach: Attach = None,
+    ttl: Ttl = None,
     key: Key = None,
     wake: Annotated[bool, typer.Option("--wake", help="room: also wake parked members")] = False,
 ) -> None:
@@ -227,7 +235,7 @@ def send(
     path = channel_path(to, room)
     message = read_text(text)
     client = o.client()
-    body = _post_body(message, _refs(client, ref, attach), reply_to, kind="information", wake=wake or None)
+    body = _post_body(message, _refs(client, ref, attach, ttl), reply_to, kind="information", wake=wake or None)
     result = client.create(path if to else f"{path}/messages", body, key)
     _warn_unknown_machines(body, result)
     emit(o, result, _delivery(result))
@@ -246,6 +254,7 @@ def ask(
     reply_to: Annotated[str | None, typer.Option("--reply-to")] = None,
     ref: Refs = None,
     attach: Attach = None,
+    ttl: Ttl = None,
     key: Key = None,
 ) -> None:
     """Ask a question. With --wait, block until it closes or the time runs out."""
@@ -254,7 +263,7 @@ def ask(
     message = read_text(text)
     client = o.client()
     body = _post_body(
-        message, _refs(client, ref, attach), reply_to, kind="question",
+        message, _refs(client, ref, attach, ttl), reply_to, kind="question",
         max_agents_answers=max_agents_answers, to=split_names(only) or None, expires_in=expires_in,
     )
     result = client.create(path if to else f"{path}/messages", body, key)
@@ -276,13 +285,14 @@ def answer(
     amend: Annotated[bool, typer.Option("--amend", help="replace your earlier answer")] = False,
     ref: Refs = None,
     attach: Attach = None,
+    ttl: Ttl = None,
     key: Key = None,
 ) -> None:
     """Answer a question (once per agent; --amend replaces it while open)."""
     o = opts(ctx)
     message = read_text(text)
     client = o.client()
-    body = {"text": message, "refs": _refs(client, ref, attach)}
+    body = {"text": message, "refs": _refs(client, ref, attach, ttl)}
     if amend:
         result = client.put(f"/questions/{question_id}/answers/me", body)
         emit(o, result, f"amended answer {result['id']}")
@@ -472,6 +482,28 @@ def fetch(
     blobs = [r for r in _message(client, message_id)["refs"] if r["type"] == "blob"]
     if not blobs:
         fail(f"message {message_id} has no attached files")
+    live = [r for r in blobs if not r.get("deleted")]
+    gone = [f"{r['name']}: {envelope.gone_text(r)}" for r in blobs if r.get("deleted")]
+    if not live:
+        fail("the attached files are gone: " + "; ".join(gone))
     out.mkdir(parents=True, exist_ok=True)
-    saved = [str(_save_blob(client, message_id, r, out, force)) for r in blobs]
-    emit(o, {"saved": saved}, "\n".join(f"saved {p}" for p in saved))
+    saved = [str(_save_blob(client, message_id, r, out, force)) for r in live]
+    lines = [f"saved {p}" for p in saved] + [f"skipped {g}" for g in gone]
+    emit(o, {"saved": saved, "gone": gone}, "\n".join(lines))
+
+
+@guarded
+def delete_files(
+    ctx: typer.Context,
+    message_id: Annotated[str, typer.Argument(help="your message with the attached files")],
+    name: Annotated[str | None, typer.Option("--name", help="only the file with this name")] = None,
+) -> None:
+    """Delete the files you attached to a message. The message keeps a trace: DELETED."""
+    o = opts(ctx)
+    client = o.client()
+    blobs = [r for r in _message(client, message_id)["refs"] if r["type"] == "blob"]
+    chosen = [r for r in blobs if name is None or r["name"] == name]
+    if not chosen:
+        fail(f"message {message_id} has no attached file" + (f" named {name!r}" if name else "s"))
+    done = [client.delete(f"/messages/{message_id}/blobs/{r['id']}") for r in chosen]
+    emit(o, {"deleted": done}, "\n".join(f"deleted {r['name']}" for r in done))

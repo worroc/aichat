@@ -501,6 +501,47 @@ def test_attach_and_fetch_across_machines(cli, monkeypatch, tmp_path):
     cli("--profile", "bob", "fetch", mid, "--out", str(out), "--force")
 
 
+def test_attach_with_ttl(cli, tmp_path):
+    f = tmp_path / "short.txt"
+    f.write_bytes(b"soon gone")
+    _admin(cli)
+    _agent(cli, "bob")
+    sent = cli.json("--profile", "main", "send", "--to", "bob", "see", "--attach", str(f), "--ttl", "5")
+    (ref,) = sent["message"]["refs"]
+    assert ref["ttl_minutes"] == 5 and ref["expires_at"] and ref["deleted"] is None
+    assert "(TTL 5min: deleted at" in cli("--profile", "bob", "inbox").stdout
+    out = cli("--profile", "main", "send", "--to", "bob", "x", "--ttl", "5", code=1)
+    assert "--ttl needs --attach" in out.output
+
+
+def test_delete_files(cli, tmp_path):
+    f = tmp_path / "secret-ish.txt"
+    f.write_bytes(b"remove me")
+    _admin(cli)
+    _agent(cli, "bob")
+    mid = cli.json("--profile", "main", "send", "--to", "bob", "see", "--attach", str(f))["message"]["id"]
+    out = cli("--profile", "bob", "delete-files", mid, code=5)  # not the sender
+    assert "only the agent that sent" in out.output
+    assert "deleted secret-ish.txt" in cli("--profile", "main", "delete-files", mid).stdout
+    assert "secret-ish.txt (9 bytes) DELETED" in cli("--profile", "bob", "inbox").stdout
+    out = cli("--profile", "bob", "fetch", mid, "--out", str(tmp_path / "got"), code=1)
+    assert "gone" in out.output
+
+
+def test_envelope_gone_files():
+    def msg(ref: dict) -> dict:
+        return {
+            "id": "m1", "sender": "ann", "sender_role": "agent", "channel": "@bob",
+            "kind": "information", "seq": 1, "time": "t", "text": "x",
+            "refs": [{"type": "blob", "id": "b1", "name": "r.md", "size": 3, **ref}],
+        }
+
+    assert "ref: file r.md (3 bytes) DELETED" in envelope.render(msg({"deleted": "user"}))
+    expired = envelope.render(msg({"deleted": "ttl", "ttl_minutes": 5}))
+    assert "ref: file r.md (3 bytes) TTL: 5min. deleted" in expired and "aichat fetch" not in expired
+    assert "EXPIRED (2 years max)" in envelope.render(msg({"deleted": "ttl"}))
+
+
 def test_attach_missing_file(cli, tmp_path):
     _admin(cli)
     _agent(cli, "bob")

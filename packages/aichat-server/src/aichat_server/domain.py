@@ -1,7 +1,7 @@
 """Domain objects. Frozen dataclasses, independent of the HTTP schemas."""
 
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any
 from urllib.parse import urlparse
@@ -214,9 +214,24 @@ class Ref:
         return self.type == "blob"
 
 
+BLOB_MAX_AGE = timedelta(days=730)  # no file is kept longer: two years
+
+
+class BlobGone(StrEnum):
+    """Why a blob's content is gone: deleted by a person, or its TTL ran out."""
+
+    USER = "user"
+    TTL = "ttl"
+
+
 @dataclass(frozen=True, slots=True)
 class Blob:
-    """A file stored on the hub (``aichat send --attach``). ``data`` is the content."""
+    """A file stored on the hub (``aichat send --attach``). ``data`` is the content.
+
+    One blob per upload. It belongs to at most one message (``message_id``, set when the
+    message is posted). A deleted or expired blob keeps its metadata (a tombstone); only
+    ``data`` is dropped.
+    """
 
     ns: str
     id: str
@@ -226,6 +241,30 @@ class Blob:
     uploader: str
     created_at: datetime
     data: bytes = b""
+    expires_at: datetime | None = None  # its own TTL; None: kept for BLOB_MAX_AGE
+    deleted_at: datetime | None = None
+    deleted_reason: BlobGone | None = None
+    deleted_by: str | None = None
+    message_id: str | None = None
+    channel_id: str | None = None
+
+    @property
+    def expiry(self) -> datetime:
+        """When the content goes: its TTL, else ``BLOB_MAX_AGE`` after the upload."""
+        return self.expires_at or self.created_at + BLOB_MAX_AGE
+
+    def gone(self, at: datetime) -> BlobGone | None:
+        """Why the content is gone at ``at``, or None while it is live. An expired blob is
+        gone at once, even before the sweeper drops its data."""
+        if self.deleted_reason is not None:
+            return self.deleted_reason
+        return BlobGone.TTL if self.expiry <= at else None
+
+    @property
+    def ttl_minutes(self) -> int | None:
+        if self.expires_at is None:
+            return None
+        return round((self.expires_at - self.created_at).total_seconds() / 60)
 
 
 @dataclass(frozen=True, slots=True)

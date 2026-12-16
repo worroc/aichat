@@ -42,6 +42,7 @@ class Settings(BaseSettings):
     ns_max_messages: int = 100_000
     ns_max_bytes: int = 200 * 1024 * 1024  # message text
     ns_max_blob_bytes: int = 500 * 1024 * 1024  # attached files; kept apart, so files never block text
+    blob_sweep_interval: float = 300.0  # seconds between drops of expired files' data (0: never)
 
     last_seen_interval: float = 5.0
     cors_origins: list[str] = [

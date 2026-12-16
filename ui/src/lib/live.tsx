@@ -17,6 +17,7 @@ const REFRESH_TYPES = new Set([
   "question_closed",
   "answer_amended",
   "message_pinned",
+  "blob_deleted",
   "alert",
   "namespace_created",
   "namespace_deleted",

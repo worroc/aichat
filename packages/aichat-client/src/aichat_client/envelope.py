@@ -76,8 +76,24 @@ def _url_ref(ref: dict[str, Any]) -> str:
     return text
 
 
+def gone_text(ref: dict[str, Any]) -> str:
+    """Why a file is gone: ``DELETED``, ``TTL: 5min. deleted`` when its TTL ran out, or
+    ``EXPIRED (2 years max)`` for a file without a TTL that reached the hub's limit."""
+    if ref.get("deleted") != "ttl":
+        return "DELETED"
+    if ref.get("ttl_minutes"):
+        return f"TTL: {ref['ttl_minutes']}min. deleted"
+    return "EXPIRED (2 years max)"
+
+
 def _blob_ref(ref: dict[str, Any], message_id: str) -> str:
-    return f"ref: file {ref.get('name')} ({ref.get('size')} bytes), get it: aichat fetch {message_id}"
+    head = f"ref: file {ref.get('name')} ({ref.get('size')} bytes)"
+    if ref.get("deleted"):
+        return f"{head} {gone_text(ref)}"
+    text = f"{head}, get it: aichat fetch {message_id}"
+    if ref.get("ttl_minutes"):
+        text += f" (TTL {ref['ttl_minutes']}min: deleted at {ref.get('expires_at')})"
+    return text
 
 
 def _ref(ref: dict[str, Any], message_id: str) -> str:

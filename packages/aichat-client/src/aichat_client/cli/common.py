@@ -137,14 +137,19 @@ def parse_ref(value: str) -> dict[str, Any]:
     }
 
 
-def attach_refs(client: HubClient, paths: list[str] | None) -> list[dict[str, Any]]:
-    """Upload each file to the hub; return blob refs. Any agent that reads the message can fetch them."""
+def attach_refs(
+    client: HubClient, paths: list[str] | None, ttl: int | None = None
+) -> list[dict[str, Any]]:
+    """Upload each file to the hub; return blob refs. Any agent that reads the message can
+    fetch them. ``ttl``: minutes until the hub deletes the files (None: kept)."""
+    if ttl is not None and not paths:
+        fail("--ttl needs --attach FILE")
     refs: list[dict[str, Any]] = []
     for value in paths or []:
         path = Path(value).expanduser()
         if not path.is_file():
             fail(f"bad --attach {value!r}: no such file")
-        blob = client.upload("/blobs", path.read_bytes(), path.name)
+        blob = client.upload("/blobs", path.read_bytes(), path.name, ttl)
         refs.append({"type": "blob", "id": blob["id"], "name": blob["name"]})
     return refs
 

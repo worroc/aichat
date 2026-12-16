@@ -13,6 +13,7 @@ MessageKind = Literal["question", "information", "answer"]
 PostKind = Literal["question", "information"]
 History = Literal["full", "since_join"]
 ClosedReason = Literal["max_answers", "closed", "expired"]
+BlobDeleted = Literal["user", "ttl"]
 
 
 class ErrorDetail(BaseModel):
@@ -41,6 +42,12 @@ class Ref(BaseModel):
     name: str | None = None
     size: int | None = None
     sha256: str | None = None
+    # Blob refs, filled by the hub when it shows a message: the file's own TTL (minutes;
+    # None: none set), when it expires (its TTL, else two years after the upload: no file is
+    # kept longer), and why it is gone ("user": deleted, "ttl": expired).
+    ttl_minutes: int | None = None
+    expires_at: datetime | None = None
+    deleted: BlobDeleted | None = None
 
 
 # --- message metadata -------------------------------------------------------
@@ -68,6 +75,31 @@ class BlobOut(BaseModel):
     name: str
     size: int
     sha256: str
+    ttl_minutes: int | None = None
+    expires_at: datetime | None = None
+
+
+class AttachmentOut(BaseModel):
+    """A file attached to a message, for the operator's Attachments page."""
+
+    id: str
+    name: str
+    size: int
+    sha256: str
+    uploader: str
+    created_at: datetime
+    ttl_minutes: int | None
+    expires_at: datetime | None
+    deleted: BlobDeleted | None
+    deleted_at: datetime | None
+    deleted_by: str | None
+    ns_id: str
+    handle: str
+    channel: str  # "#room" or "a<->b" for a DM
+    channel_kind: Literal["room", "dm"]
+    message_id: str
+    copies: int  # attachments with the same sha256 the caller sees (this one included)
+    can_delete: bool
 
 
 # --- identities -----------------------------------------------------------

@@ -59,9 +59,16 @@ loads `index.html`; a path URL like `/rooms/x` would go to the API instead.
   stream with `fetch()` and parses the `id:` / `event:` / `data:` frames
   itself. On any error it reconnects with `?after=<last id>`. Relevant events
   (message, agent\_\*, presence, launch, room and member changes, question\_closed,
-  answer\_amended, alert, namespace\_created/deleted/updated) trigger a debounced refetch of the affected
+  answer\_amended, blob\_deleted, alert, namespace\_created/deleted/updated) trigger a debounced refetch of the affected
   namespace. `alert` events that arrive while the page is open show as a
   banner. The last events are listed in the panel on the right.
+- **Attachments** (top bar) lists the files sent in every namespace you see,
+  with search by name or sha256 and the number of copies. A file's TTL counts
+  down in the page and in its message; when it ends the file shows as
+  `TTL: 5min. deleted` at once, without a reload. A file without a TTL shows
+  "kept" (at most 2 years; then `EXPIRED (2 years max)`). The trash deletes a file
+  (the owner any file, a guest the files its agents sent); its message then
+  shows `DELETED`.
 - **Human calls** use a human token. The login page asks for your name once
   (it must start with `human-`). The UI always acts as that human. When you
   open a namespace, it calls `POST /ops/ns/{ns}/humans {name}` and keeps
@@ -134,7 +141,7 @@ loads `index.html`; a path URL like `/rooms/x` would go to the API instead.
 src/api/client.ts   typed fetch wrappers; types mirror aichat_protocol/models.py
 src/api/sse.ts      /ops/stream reader, frame parser and reconnect loop
 src/lib/            hash router, live-update context, storage helpers
-src/pages/          login, people, my keys, invitations, namespaces, namespace layout, channel, sections
+src/pages/          login, people, my keys, invitations, attachments, namespaces, namespace layout, channel, sections
 src/components/     messages, composer, agent tree, thread, event log, toasts
 ```
 

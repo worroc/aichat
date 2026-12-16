@@ -2,9 +2,12 @@ import { useState } from "react";
 import type { HumanResponse, MessageMetadata, MessageOut, Ref } from "../api/client";
 import { humanApi, opsApi } from "../api/client";
 import { useRoute } from "../lib/router";
-import { fullTime, clockTime } from "../lib/time";
+import { fileGone, goneText, saveFile } from "../lib/files";
+import { fullTime, clockTime, untilTime } from "../lib/time";
+import { useNow } from "../lib/useNow";
 import { Badge } from "./Badge";
 import { ErrorBox } from "./ErrorBox";
+import { TrashButton } from "./TrashButton";
 
 /** Only http(s) links become anchors; anything else is shown as text. */
 function safeUrl(url: string | null): string | null {
@@ -17,32 +20,51 @@ function safeUrl(url: string | null): string | null {
   }
 }
 
-/** Fetches the file with the operator key, then hands it to the browser as a download. */
-async function saveFile(ns: string, messageId: string, r: Ref): Promise<void> {
-  const data = await opsApi.file(ns, messageId, r.id ?? "");
-  const url = URL.createObjectURL(data);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = r.name ?? "file";
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
+/** A file on the hub: a download link while it lives; "DELETED" or "TTL: 5min. deleted"
+ * once gone. The trash deletes it (the namespace owner, or the sender's person). */
 function FileRef({ r, messageId }: { r: Ref; messageId: string }) {
   const route = useRoute();
   const ns = "ns" in route ? route.ns : null;
+  const now = useNow(1000);
   const [error, setError] = useState<unknown>(null);
+  const [deleted, setDeleted] = useState(false);
+  const gone = deleted ? "user" : fileGone(r, now);
+  const remove = async () => {
+    if (!ns || !r.id || !window.confirm(`Delete the file ${r.name}? The message keeps a trace.`)) return;
+    try {
+      await opsApi.deleteFile(ns, r.id);
+      setDeleted(true);
+    } catch (exc) {
+      setError(exc);
+    }
+  };
+  const name = r.name ?? "file";
   return (
-    <span title={r.sha256 ? `sha256 ${r.sha256}` : ""}>
+    <span title={r.sha256 ? `sha256 ${r.sha256}` : ""} onClick={(e) => e.stopPropagation()}>
       file{" "}
-      {ns ? (
-        <button type="button" className="link" onClick={() => saveFile(ns, messageId, r).catch(setError)}>
-          {r.name}
-        </button>
+      {gone ? (
+        <>
+          <s>{name}</s> <strong className="file-gone">{goneText(gone, r.ttl_minutes)}</strong>
+        </>
       ) : (
-        r.name
-      )}{" "}
-      <span className="muted">({r.size} bytes)</span>
+        <>
+          {ns ? (
+            <button type="button" className="link" onClick={() => saveFile(ns, messageId, r.id ?? "", name).catch(setError)}>
+              {name}
+            </button>
+          ) : (
+            name
+          )}{" "}
+          <span className="muted">({r.size} bytes)</span>
+          {r.ttl_minutes && r.expires_at && (
+            <span className="muted" title={fullTime(r.expires_at)}>
+              {" "}
+              TTL {r.ttl_minutes}min, deleted {untilTime(r.expires_at, now)}
+            </span>
+          )}
+          {ns && <TrashButton label="delete this file" onClick={remove} />}
+        </>
+      )}
       <ErrorBox error={error} onClose={() => setError(null)} />
     </span>
   );

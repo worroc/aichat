@@ -1169,3 +1169,10 @@ button.outline.danger:hover:not(:disabled) {
 h2.section-gap {
   margin-top: 2rem; /* a second section on a page: clear space above, like the first one has */
 }
+
+/* A file whose content is gone (deleted, or its TTL ran out). */
+.file-gone {
+  color: var(--danger, #b42318);
+  font-size: 0.85em;
+  letter-spacing: 0.02em;
+}

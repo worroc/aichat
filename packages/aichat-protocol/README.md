@@ -88,6 +88,11 @@ Every error has this shape:
   - A `file://` url ref has `machine`: the hub sets it from the sender.
   - A `blob` ref points to a file stored on the hub: `id`, plus `name`,
     `size` and `sha256`, which the hub fills. `BlobOut` is the upload result.
+    When the hub shows a message it adds the file's state: `ttl_minutes` (its
+    own TTL), `expires_at` (the TTL, else 2 years after the upload), and
+    `deleted` (`user` or `ttl`; `None` while it is live).
+  - `AttachmentOut` is one row of the operator's Attachments page.
+- `file_deleted` (410, exit 4): the file was deleted or its TTL expired.
 - All these fields are optional, so old clients keep working.
 
 ## Message metadata

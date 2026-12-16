@@ -19,6 +19,7 @@ from ..domain import (
 )
 from ..store.base import Store
 from .access import label, shared_with
+from .context import now
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,7 +92,49 @@ def metadata_out(meta: MessageMetadata | None) -> wire.MessageMetadata | None:
 
 
 def blob_out(blob: Blob) -> wire.BlobOut:
-    return wire.BlobOut(id=blob.id, name=blob.name, size=blob.size, sha256=blob.sha256)
+    return wire.BlobOut(
+        id=blob.id, name=blob.name, size=blob.size, sha256=blob.sha256,
+        ttl_minutes=blob.ttl_minutes, expires_at=blob.expiry,
+    )
+
+
+def blob_ref_out(ref: Ref, blob: Blob | None, at: datetime) -> wire.Ref:
+    """A blob ref with the file's state now. A ref whose blob is missing shows as deleted."""
+    out = ref_out(ref)
+    if blob is None:
+        return out.model_copy(update={"deleted": "user"})
+    gone = blob.gone(at)
+    return out.model_copy(
+        update={
+            "ttl_minutes": blob.ttl_minutes,
+            "expires_at": blob.expiry,
+            "deleted": None if gone is None else gone.value,
+        }
+    )
+
+
+def channel_title(channel: Channel) -> str:
+    """``#room``, or ``a <-> b`` for a DM: the operator sees both sides."""
+    if channel.kind is ChannelKind.ROOM:
+        return f"#{channel.name}"
+    return " <-> ".join(channel.name.split("|"))
+
+
+def attachment_out(
+    blob: Blob, namespace: Namespace, channel: Channel, copies: int, can_delete: bool, at: datetime
+) -> wire.AttachmentOut:
+    gone = blob.gone(at)
+    return wire.AttachmentOut(
+        id=blob.id, name=blob.name, size=blob.size, sha256=blob.sha256, uploader=blob.uploader,
+        created_at=blob.created_at, ttl_minutes=blob.ttl_minutes, expires_at=blob.expiry,
+        deleted=None if gone is None else gone.value,
+        deleted_at=blob.deleted_at or (blob.expiry if gone is not None else None),
+        deleted_by=blob.deleted_by, ns_id=namespace.id, handle=namespace.handle,
+        channel=channel_title(channel),
+        channel_kind="room" if channel.kind is ChannelKind.ROOM else "dm",
+        message_id=blob.message_id or "", copies=copies,
+        can_delete=can_delete and gone is None,
+    )
 
 
 def shown_machine(ident: Identity) -> str | None:
@@ -216,12 +259,22 @@ class Presenter:
             closed=(msg.closed_reason is not None) if is_question else None,
             closed_reason=msg.closed_reason.value if msg.closed_reason else None,
             expires_at=msg.expires_at,
-            refs=[ref_out(r) for r in msg.refs],
+            refs=await self._refs(msg),
             amended_at=msg.amended_at,
             sender_machine=msg.sender_machine,
             metadata=metadata_out(msg.metadata),
             shared=shared,
         )
+
+    async def _refs(self, msg: Message) -> list[wire.Ref]:
+        at = now()
+        out: list[wire.Ref] = []
+        for ref in msg.refs:
+            if ref.is_blob and ref.id:
+                out.append(blob_ref_out(ref, await self.store.blobs.get(msg.ns, ref.id), at))
+            else:
+                out.append(ref_out(ref))
+        return out
 
     async def messages(self, items: list[Message], viewer: str | None) -> list[wire.MessageOut]:
         out: list[wire.MessageOut] = []

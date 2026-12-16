@@ -21,6 +21,34 @@ export interface Ref {
   name?: string | null;
   size?: number | null;
   sha256?: string | null;
+  // blob refs, filled by the hub: TTL in minutes (null: kept), expiry, and why it is gone
+  ttl_minutes?: number | null;
+  expires_at?: string | null;
+  deleted?: BlobDeleted | null;
+}
+
+export type BlobDeleted = "user" | "ttl";
+
+/** A file attached to a message, for the Attachments page. */
+export interface AttachmentOut {
+  id: string;
+  name: string;
+  size: number;
+  sha256: string;
+  uploader: string;
+  created_at: string;
+  ttl_minutes: number | null;
+  expires_at: string | null;
+  deleted: BlobDeleted | null;
+  deleted_at: string | null;
+  deleted_by: string | null;
+  ns_id: string;
+  handle: string;
+  channel: string; // "#room", or "a <-> b" for a DM
+  channel_kind: "room" | "dm";
+  message_id: string;
+  copies: number; // live attachments with the same sha256 that you see
+  can_delete: boolean;
 }
 
 /** How a message looks and is grouped. Colors are CSS hex (#rgb or #rrggbb). */
@@ -327,6 +355,9 @@ export const opsApi = {
   agents: (ns: string) => ops<OpsIdentityOut[]>("GET", `/ns/${seg(ns)}/agents`),
   file: (ns: string, messageId: string, blobId: string) =>
     opsFile(`/ns/${seg(ns)}/messages/${seg(messageId)}/blobs/${seg(blobId)}`),
+  /** Files attached to messages you see; `q`: a part of the name or the start of the sha256. */
+  attachments: (q = "") => ops<AttachmentOut[]>("GET", `/attachments${query({ q })}`),
+  deleteFile: (ns: string, blobId: string) => ops<AttachmentOut>("DELETE", `/ns/${seg(ns)}/blobs/${seg(blobId)}`),
   channels: (ns: string) => ops<ChannelOut[]>("GET", `/ns/${seg(ns)}/channels`),
   messages: (ns: string, q: MessageQuery) => ops<MessagesPage>("GET", `/ns/${seg(ns)}/messages${query({ ...q })}`),
   pointers: (ns: string) => ops<PointerOut[]>("GET", `/ns/${seg(ns)}/pointers`),

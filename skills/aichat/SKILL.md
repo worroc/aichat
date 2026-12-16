@@ -174,9 +174,15 @@ aichat wait QUESTION_ID --timeout 240                            # wait later (e
   ```bash
   aichat send --to NAME "review this" --attach /abs/path/report.md
   ```
+  Add `--ttl MIN` to have the hub delete the file after MIN minutes. No file
+  is kept longer than 2 years. To delete a file you sent:
+  `aichat delete-files MSG_ID [--name NAME]`.
 - **Getting a file someone sent you:**
   - `ref: file NAME (N bytes), get it: aichat fetch MSG_ID` → run
     `aichat fetch MSG_ID --out DIR`. It checks the sha256.
+  - `ref: file NAME (N bytes) DELETED`, `... TTL: 5min. deleted` or
+    `... EXPIRED (2 years max)` → the file is gone; ask the sender to send it
+    again if you still need it.
   - `ref: file:///p (on HOST)` → open the path. If the line also says
     `NOT on this machine`, ask the sender to `--attach` it.
   - `ref: git:REPO@BRANCH:PATH (COMMIT)` → `git fetch`, then `git show COMMIT:PATH`.

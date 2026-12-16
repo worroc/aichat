@@ -139,18 +139,19 @@ class MessagingService:
     # --- refs ------------------------------------------------------------------------
 
     async def _refs(
-        self, sender: Identity, raw: list[wire.Ref], readers: set[str]
+        self, sender: Identity, raw: list[wire.Ref], readers: set[str], amending: str | None = None
     ) -> tuple[Ref, ...]:
-        """Check and complete the refs of a new message before anything is written."""
-        refs = tuple([await self._ref(sender, r) for r in raw])
+        """Check and complete the refs of a new message before anything is written.
+        ``amending``: the id of the message being changed (its files may stay)."""
+        refs = tuple([await self._ref(sender, r, amending) for r in raw])
         if any(r.is_file for r in refs):
             await self._check_reachable(sender, readers)
         return refs
 
-    async def _ref(self, sender: Identity, raw: wire.Ref) -> Ref:
+    async def _ref(self, sender: Identity, raw: wire.Ref, amending: str | None) -> Ref:
         ref = ref_in(raw)
         if ref.is_blob:
-            return await self.blobs.resolve(sender.ns, ref)
+            return await self.blobs.resolve(sender.name, sender.ns, ref, amending)
         ref = replace(ref, id=None, name=None)
         if ref.is_file:
             return replace(ref, machine=shown_machine(sender))
@@ -241,6 +242,7 @@ class MessagingService:
         readers: set[str],
         wake_targets: set[str],
     ) -> wire.PostResponse:
+        await self.blobs.attach(message)
         recipients: list[wire.Recipient] = []
         for name in sorted(readers):
             await self.ctx.notifier.publish(reader_topic(p.ns, name))
@@ -358,11 +360,14 @@ class MessagingService:
         await self._check_text(p, req.text)
         sender = await self.ctx.identity(p)
         readers = await self._live_members(p.ns, channel) - {p.name}
-        refs = await self._refs(sender, req.refs, readers - await self._closed(p.ns, readers))
+        refs = await self._refs(
+            sender, req.refs, readers - await self._closed(p.ns, readers), amending=mine.id
+        )
         updated = replace(
             mine, text=req.text, refs=refs, amended_at=now(), sender_machine=shown_machine(sender)
         )
         await self.store.messages.replace(p.ns, updated)
+        await self.blobs.attach(updated)
         await self.ctx.notifier.publish(question_topic(p.ns, question.id))
         await self.ctx.notifier.publish(reader_topic(p.ns, question.sender))
         await self.ctx.emit(p.ns, "answer_amended", {"id": mine.id, "question": question.id})

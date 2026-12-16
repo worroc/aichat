@@ -133,11 +133,11 @@ async def test_blob_roundtrip_across_machines(hub):
     assert resp.status_code == 200 and resp.content == data
 
 
-async def test_blob_same_content_same_id(hub):
+async def test_blob_same_content_new_id(hub):
     main = await _main(hub)
     first = await _upload(main, b"same", "a.txt")
     again = await _upload(main, b"same", "b.txt")
-    assert first["id"] == again["id"] and again["name"] == "b.txt"
+    assert first["id"] != again["id"] and again["name"] == "b.txt"
 
 
 async def test_blob_hidden_from_non_readers(hub):

@@ -95,10 +95,12 @@ class HubClient:
     def create(self, path: str, body: Any, key: str | None = None) -> Any:
         return self.request("POST", path, json=body, idempotency_key=key or str(uuid.uuid4()))
 
-    def upload(self, path: str, data: bytes, name: str) -> Any:
-        """Send a file as the raw body; a retry reuses the key, so it is stored once."""
+    def upload(self, path: str, data: bytes, name: str, ttl: int | None = None) -> Any:
+        """Send a file as the raw body; a retry reuses the key, so it is stored once.
+        ``ttl``: minutes until the hub deletes the file (None: kept)."""
+        params: dict[str, Any] = {"name": name} | ({"ttl": ttl} if ttl else {})
         return self.request(
-            "POST", path, content=data, params={"name": name}, idempotency_key=str(uuid.uuid4()),
+            "POST", path, content=data, params=params, idempotency_key=str(uuid.uuid4()),
             timeout=UPLOAD_TIMEOUT,
         )
 

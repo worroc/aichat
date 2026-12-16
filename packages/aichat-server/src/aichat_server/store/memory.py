@@ -24,6 +24,7 @@ from aichat_protocol.errors import ErrorCode
 from ..domain import (
     AuditEntry,
     Blob,
+    BlobGone,
     Channel,
     ChannelKind,
     Closed,
@@ -394,14 +395,9 @@ def _matches(m: Message, flt: MessageFilter) -> bool:
 class MemoryBlobs:
     def __init__(self) -> None:
         self._items: dict[tuple[str, str], Blob] = {}
-        self._by_hash: dict[tuple[str, str], str] = {}
 
     async def add(self, ns: str, blob: Blob) -> Blob:
-        existing = self._by_hash.get((ns, blob.sha256))
-        if existing is not None:
-            return replace(self._items[(ns, existing)], data=b"")
         self._items[(ns, blob.id)] = replace(blob, ns=ns)
-        self._by_hash[(ns, blob.sha256)] = blob.id
         return replace(blob, ns=ns, data=b"")
 
     async def get(self, ns: str, blob_id: str) -> Blob | None:
@@ -411,12 +407,52 @@ class MemoryBlobs:
     async def read(self, ns: str, blob_id: str) -> Blob | None:
         return self._items.get((ns, blob_id))
 
+    async def list(self, ns: str) -> list[Blob]:
+        found = [replace(b, data=b"") for (n, _), b in self._items.items() if n == ns]
+        return sorted(found, key=lambda b: (b.created_at, b.id))
+
     async def usage(self, ns: str) -> int:
-        return sum(b.size for (n, _), b in self._items.items() if n == ns)
+        return sum(len(b.data) for (n, _), b in self._items.items() if n == ns)
+
+    async def attach(self, ns: str, blob_id: str, message_id: str, channel_id: str) -> bool:
+        blob = self._items.get((ns, blob_id))
+        if blob is None or blob.message_id not in {None, message_id}:
+            return False
+        self._items[(ns, blob_id)] = replace(blob, message_id=message_id, channel_id=channel_id)
+        return True
+
+    async def delete(
+        self, ns: str, blob_id: str, reason: BlobGone, by: str | None, at: datetime
+    ) -> Blob | None:
+        blob = self._items.get((ns, blob_id))
+        if blob is None:
+            return None
+        if blob.deleted_reason is None:
+            blob = replace(blob, data=b"", deleted_at=at, deleted_reason=reason, deleted_by=by)
+            self._items[(ns, blob_id)] = blob
+        return replace(blob, data=b"")
+
+    async def purge_expired(self, ns: str, now: datetime, created_before: datetime) -> int:
+        expired = [
+            b for (n, _), b in self._items.items()
+            if n == ns and b.deleted_reason is None and _expired(b, now, created_before)
+        ]
+        for blob in expired:
+            await self.delete(ns, blob.id, BlobGone.TTL, None, blob.expires_at or now)
+        return len(expired)
 
     def _drop(self, ns: str) -> None:
         _drop_keys(self._items, ns)
-        _drop_keys(self._by_hash, ns)
+
+    def _drop_channel(self, ns: str, channel_id: str) -> None:
+        for key in [k for k, b in self._items.items() if k[0] == ns and b.channel_id == channel_id]:
+            del self._items[key]
+
+
+def _expired(blob: Blob, now: datetime, created_before: datetime) -> bool:
+    if blob.expires_at is not None:
+        return blob.expires_at <= now
+    return blob.created_at <= created_before
 
 
 class MemoryPointers:
@@ -671,6 +707,7 @@ class MemoryStore:
         self.memberships._drop_channel(ns, channel_id)
         self.messages._drop_channel(ns, channel_id)
         self.pointers._drop_channel(ns, channel_id)
+        self.blobs._drop_channel(ns, channel_id)
         self.invitations._drop_room(ns, room.name)
 
     @asynccontextmanager

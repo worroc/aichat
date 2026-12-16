@@ -5,7 +5,7 @@ from typing import Annotated
 from aichat_protocol import models as wire
 from fastapi import APIRouter, Query, Request, Response
 
-from ..service.blobs import upload_meta
+from ..service.blobs import TTL_MAX, upload_meta
 from ..service.query import AgentFilter
 from .deps import IdempotencyKey, PrincipalDep, ServicesDep, blob_response, idempotent
 from .sse import sse_response
@@ -227,6 +227,9 @@ async def upload_blob(
     p: PrincipalDep,
     services: ServicesDep,
     name: Annotated[str, Query(min_length=1)],
+    ttl: Annotated[
+        int | None, Query(ge=1, le=TTL_MAX, description="minutes until the file is deleted")
+    ] = None,
     key: IdempotencyKey = None,
 ):
     """The raw file is the request body. Stop reading as soon as it is too big."""
@@ -236,10 +239,16 @@ async def upload_blob(
         data.extend(chunk)
         services.blobs.check_size(len(data))
     data = bytes(data)
-    meta = upload_meta(name, data)
+    meta = upload_meta(name, data, ttl)
     return await idempotent(
-        services, p, key, "blobs", meta, lambda: services.blobs.upload(p, name, data)
+        services, p, key, "blobs", meta, lambda: services.blobs.upload(p, name, data, ttl)
     )
+
+
+@router.delete("/messages/{message_id}/blobs/{blob_id}", response_model=wire.Ref)
+async def delete_blob(message_id: str, blob_id: str, p: PrincipalDep, services: ServicesDep):
+    """Delete a file you sent: its content goes, the message shows it as deleted."""
+    return await services.blobs.agent_delete(p, message_id, blob_id)
 
 
 @router.get("/messages/{message_id}/blobs/{blob_id}")

@@ -9,6 +9,7 @@ import { isOpen, useMyInvitations } from "./lib/invitations";
 import { href, useRoute, type Route } from "./lib/router";
 import { InvitationsPage } from "./pages/InvitationsPage";
 import { SharedRoomsPage } from "./pages/SharedRoomsPage";
+import { AttachmentsPage } from "./pages/AttachmentsPage";
 import { AuditPage } from "./pages/AuditPage";
 import { KeysPage } from "./pages/KeysPage";
 import { Login } from "./pages/Login";
@@ -78,6 +79,8 @@ function PersonApp(props: {
         return <SharedRoomsPage />;
       case "audit":
         return <AuditPage peopleLog={!!props.me.audit} />;
+      case "attachments":
+        return <AttachmentsPage version={globalVersion} />;
       default:
         return null;
     }
@@ -102,6 +105,9 @@ function PersonApp(props: {
               {open}
             </span>
           )}
+        </TopLink>
+        <TopLink route={{ page: "attachments" }} current={route}>
+          Attachments
         </TopLink>
         <TopLink route={{ page: "people" }} current={route}>
           People

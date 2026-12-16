@@ -11,6 +11,7 @@ export type Route =
   | { page: "keys" }
   | { page: "shared" }
   | { page: "audit" }
+  | { page: "attachments" }
   | { page: "ns"; ns: string; section: Section }
   | { page: "channel"; ns: string; channelId: string }
   | { page: "thread"; ns: string; threadId: string }
@@ -22,7 +23,7 @@ const SECTIONS: Section[] = ["agents", "pointers", "audit"]; // an old #/ns/X/qu
 
 export function parseHash(hash: string): Route {
   const parts = hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
-  if (parts[0] === "people" || parts[0] === "invitations" || parts[0] === "keys" || parts[0] === "shared" || parts[0] === "audit") return { page: parts[0] };
+  if (parts[0] === "people" || parts[0] === "invitations" || parts[0] === "keys" || parts[0] === "shared" || parts[0] === "audit" || parts[0] === "attachments") return { page: parts[0] };
   if (parts[0] !== "ns" || !parts[1]) return { page: "namespaces" };
   const ns = parts[1];
   if (parts[2] === "c" && parts[3]) return { page: "channel", ns, channelId: parts[3] };
@@ -43,6 +44,7 @@ export function href(route: Route): string {
     case "keys":
     case "shared":
     case "audit":
+    case "attachments":
       return `#/${route.page}`;
     case "ns":
       return `#/ns/${e(route.ns)}/${route.section}`;

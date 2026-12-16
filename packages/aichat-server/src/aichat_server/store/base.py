@@ -11,8 +11,10 @@ Rules every backend must follow (checked by ``tests/contract``):
   one-answer-per-author rule atomically, and closes the question when the
   cap is reached.
 * ``pointers.advance`` never moves a pointer backwards.
-* ``blobs.add`` stores a content once per namespace: a blob with a
-  ``sha256`` that is already stored returns the stored blob (its id).
+* ``blobs.add`` stores one blob per upload, even when the same content is
+  already stored. ``blobs.attach`` sets the blob's message only when it has
+  none (compare and set). ``blobs.delete`` and ``blobs.purge_expired`` drop
+  the content and keep the metadata; the first reason given wins.
 * ``invitations.set_state`` changes the state only when the stored state
   is the expected one, atomically (compare and set), so two accepts of
   one invitation cannot both win.
@@ -28,6 +30,7 @@ from typing import Any, Protocol
 from ..domain import (
     AuditEntry,
     Blob,
+    BlobGone,
     Channel,
     ChannelKind,
     Closed,
@@ -134,10 +137,20 @@ class MessageRepo(Protocol):
 
 
 class BlobRepo(Protocol):
-    async def add(self, ns: str, blob: Blob) -> Blob: ...  # same sha256 in ns: returns the stored one
+    async def add(self, ns: str, blob: Blob) -> Blob: ...  # returns the metadata (data b"")
     async def get(self, ns: str, blob_id: str) -> Blob | None: ...  # metadata only, data is b""
-    async def read(self, ns: str, blob_id: str) -> Blob | None: ...  # with data
-    async def usage(self, ns: str) -> int: ...  # total bytes
+    async def read(self, ns: str, blob_id: str) -> Blob | None: ...  # with data (b"" once dropped)
+    async def list(self, ns: str) -> list[Blob]: ...  # metadata only, oldest first
+    async def usage(self, ns: str) -> int: ...  # bytes of content still stored
+    async def attach(
+        self, ns: str, blob_id: str, message_id: str, channel_id: str
+    ) -> bool: ...  # False when missing or already attached to another message
+    async def delete(
+        self, ns: str, blob_id: str, reason: BlobGone, by: str | None, at: datetime
+    ) -> Blob | None: ...  # drops the data, keeps the metadata; None when missing
+    async def purge_expired(
+        self, ns: str, now: datetime, created_before: datetime
+    ) -> int: ...  # expires_at <= now, or no expires_at and created before; how many it dropped
 
 
 class PointerRepo(Protocol):
@@ -228,9 +241,8 @@ class Store(Protocol):
         ...
 
     async def delete_room(self, ns: str, channel_id: str) -> None:
-        """Remove a room with its memberships, messages, pointers and invitations,
-        atomically. Blobs stay (they live until the namespace is deleted). A missing
-        room is a no-op."""
+        """Remove a room with its memberships, messages, pointers, invitations and the
+        blobs attached to its messages, atomically. A missing room is a no-op."""
         ...
 
     def tx(self) -> AbstractAsyncContextManager[None]:

@@ -42,6 +42,7 @@ NS_ROWS = [
     Row("GET", "/ops/ns/{ns}/messages", "/ops/ns/{ns}/messages", OK),
     Row("GET", "/ops/ns/{ns}/messages/{message_id}/blobs/{blob_id}",
         "/ops/ns/{ns}/messages/{mid}/blobs/{bid}", NOT_FOUND),  # the file is in a private room
+    Row("DELETE", "/ops/ns/{ns}/blobs/{blob_id}", "/ops/ns/{ns}/blobs/{bid}", NOT_FOUND),
     Row("GET", "/ops/ns/{ns}/questions", "/ops/ns/{ns}/questions", OK),
     Row("GET", "/ops/ns/{ns}/pointers", "/ops/ns/{ns}/pointers", NOT_FOUND),
     Row("GET", "/ops/ns/{ns}/audit", "/ops/ns/{ns}/audit", NOT_FOUND),
@@ -62,6 +63,7 @@ OTHER_ROUTES = {
     ("POST", "/ops/namespaces"): "test_people.py::test_main_key_owns_nothing",
     ("GET", "/ops/namespaces"): "test_listings_show_only_what_the_caller_may_see",
     ("GET", "/ops/whoami"): "test_people.py::test_whoami",
+    ("GET", "/ops/attachments"): "test_attachments.py::test_page_lists_what_the_caller_sees",
     ("GET", "/ops/people"): "test_people.py::test_main_key_adds_and_lists_people",
     ("POST", "/ops/people"): "test_people.py::test_only_the_main_key_adds_or_removes_people",
     ("DELETE", "/ops/people/{name}"): "test_invitations.py::test_person_removal",

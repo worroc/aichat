@@ -43,7 +43,9 @@ NAMESPACE_DELETED = "namespace_deleted"
 # Events a guest person sees, for its shared rooms only, and only from its join on:
 # messages above its history floor, room events (data "room" = the room name) above its
 # event floor.
-GUEST_EVENTS = {"message", "room_created", "room_renamed", "member_added", "member_removed"}
+GUEST_EVENTS = {
+    "message", "room_created", "room_renamed", "member_added", "member_removed", "blob_deleted",
+}
 
 
 def event_out(event: Event) -> wire.EventOut:
@@ -357,7 +359,7 @@ class _Scope:
         view = self.views.get(event.ns)
         if view is None or event.type not in GUEST_EVENTS:
             return False
-        if event.type == "message":
+        if event.type in {"message", "blob_deleted"}:  # both point to one message: its floor
             channel_id = str(event.data.get("channel_id", ""))
             seq = int(event.data.get("seq") or 0)
             return channel_id in view.rooms and seq > view.floor(channel_id)

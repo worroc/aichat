@@ -160,6 +160,19 @@ async def blob(
     return blob_response(await services.blobs.operator_download(op, ns, message_id, blob_id))
 
 
+@router.get("/attachments", response_model=list[wire.AttachmentOut])
+async def attachments(op: OperatorCaller, services: ServicesDep, q: str = ""):
+    """Files attached to messages in every namespace the caller sees; ``q`` matches a part
+    of the name or the start of the sha256."""
+    return await services.blobs.attachments(op, q)
+
+
+@router.delete("/ns/{ns}/blobs/{blob_id}", response_model=wire.AttachmentOut)
+async def delete_blob(ns: str, blob_id: str, op: OperatorCaller, services: ServicesDep):
+    """Delete a file: its content goes, its messages show it as deleted."""
+    return await services.blobs.operator_delete(op, ns, blob_id)
+
+
 @router.get("/ns/{ns}/questions", response_model=list[wire.MessageOut])
 async def questions(ns: str, op: OperatorCaller, services: ServicesDep, limit: Limit = 100):
     return await services.ops.questions(op, ns, limit)

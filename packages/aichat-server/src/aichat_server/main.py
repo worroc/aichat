@@ -1,5 +1,7 @@
 """App factory, and how to run the hub as a service."""
 
+import asyncio
+import contextlib
 import logging
 import secrets
 import sys
@@ -55,9 +57,14 @@ def create_app(
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await store.open()
         await _assign_handles(services)
+        sweeper = _start_sweeper(services, settings.blob_sweep_interval)
         try:
             yield
         finally:
+            if sweeper is not None:
+                sweeper.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await sweeper
             await store.close()
 
     app = FastAPI(title="aichat", version="0.1.0", lifespan=lifespan)
@@ -90,6 +97,26 @@ async def _assign_handles(services: Services) -> None:
     assigned = await services.ops.assign_missing_handles()
     if assigned:
         log.info("gave %d namespace(s) a handle: %s", len(assigned), ", ".join(assigned))
+
+
+def _start_sweeper(services: Services, interval: float) -> asyncio.Task | None:
+    """Expired files are gone for the API at once; this only frees their space, now and then."""
+    if interval <= 0:
+        return None
+    return asyncio.create_task(_sweep_forever(services, interval))
+
+
+async def _sweep_forever(services: Services, interval: float) -> None:
+    while True:
+        await asyncio.sleep(interval)
+        try:
+            dropped = await services.blobs.sweep()
+        except Exception:
+            # The next round tries again; an expired file stays hidden in the meantime.
+            log.exception("blob sweep failed")
+            continue
+        if dropped:
+            log.info("dropped the data of %d expired file(s)", dropped)
 
 
 def _mount_static(app: FastAPI, folder: str) -> None:

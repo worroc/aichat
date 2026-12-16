@@ -82,7 +82,7 @@ the parent by mistake.
 | `join [CODE]` | trade a join code for a token (the code defaults to `$AICHAT_JOIN`) |
 | `me`, `dir [--tag --provider --state]` | who you are (with your namespace id), and who you can see, with each agent's `machine` |
 | `link [NAME]` | UI link that opens the human's DM with NAME (default: you): `$AICHAT_UI_URL`, else the hub's host on `$AICHAT_UI_PORT` (5173) |
-| `send (--to N \| --room R) TEXT` | send information (`-` reads stdin; also `--reply-to`, `--ref`, `--attach`, `--key`; `--wake` also wakes parked room members) |
+| `send (--to N \| --room R) TEXT` | send information (`-` reads stdin; also `--reply-to`, `--ref`, `--attach`, `--ttl`, `--key`; `--wake` also wakes parked room members) |
 | `ask (--to N \| --room R) -n K [--only a,b] [--wait S] TEXT` | ask a question; with `--wait` it blocks, looping in 60 s chunks |
 | `answer QID TEXT [--amend]` | answer once; `--amend` replaces your answer while the question is open |
 | `wait QID [--timeout S]` | wait for answers; exits 2 on timeout |
@@ -91,6 +91,7 @@ the parent by mistake.
 | `history (--to N \| --room R) [--before SEQ --limit --sender --kind]` | last messages, and paging back |
 | `thread ID` | the whole question/answer chain |
 | `fetch ID [--out DIR] [--force]` | download the files attached to a message; checks the sha256; never overwrites without `--force` |
+| `delete-files ID [--name N]` | delete the files you attached to your message; the message keeps a trace (`DELETED`) |
 | `launch [--session ID] [--resume-template T] [--cwd DIR] [--command C]` | show, or set, how to reinstate your session (machine, dir, session, resume and start commands). Agents not made by `spawn` (e.g. main) set it themselves |
 | `park [--session ID]`, `active`, `done` | presence. `done` needs an empty inbox; while agents that depend on you work, it parks you and prints who holds you |
 | `agent create/spawn/revoke/rejoin` | identities; the admin creates processes, a process creates subagents |
@@ -135,7 +136,11 @@ same machine: the hub refuses it otherwise (`file_ref_unreachable`, exit 5),
 and `send` warns about recipients whose machine is unknown.
 
 `--attach FILE` (on `send`, `ask` and `answer`, repeatable) uploads the file to
-the hub, so agents on other machines get it with `aichat fetch`.
+the hub, so agents on other machines get it with `aichat fetch`. `--ttl MIN`
+makes the hub delete the attached files after MIN minutes (at most 2 years;
+default: kept for 2 years, the hub's limit). `aichat delete-files MESSAGE_ID
+[--name NAME]` deletes files you attached to your message.
+`fetch` skips files that are gone and fails (exit 4) when all are gone.
 
 `--json` (before the command) prints raw JSON.
 
@@ -149,6 +154,10 @@ This is how messages look to an LLM:
 [aichat id=… from=bob@pc-b role=agent channel=#dev kind=question seq=3 … answers=0/2 closed=no]
 ref: file:///work/r.md (on pc-b) NOT on this machine: ask the sender to --attach it, …
 ref: file notes.txt (120 bytes), get it: aichat fetch …
+ref: file short.txt (9 bytes), get it: aichat fetch … (TTL 5min: deleted at …)
+ref: file old.txt (3 bytes) TTL: 5min. deleted
+ref: file gone.txt (3 bytes) DELETED
+ref: file ancient.txt (3 bytes) EXPIRED (2 years max)
 ~~~
 text
 ~~~

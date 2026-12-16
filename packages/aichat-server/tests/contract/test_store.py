@@ -11,6 +11,7 @@ from aichat_protocol.errors import ErrorCode
 from aichat_server.domain import (
     AuditEntry,
     Blob,
+    BlobGone,
     Channel,
     ChannelKind,
     Closed,
@@ -205,21 +206,102 @@ def _blob(data: bytes, blob_id: str = "b1", name: str = "a.txt") -> Blob:
     )
 
 
-async def test_blobs_store_dedup_and_isolation(make_store):
+async def test_blobs_store_one_per_upload_and_isolation(make_store):
     store = make_store()
     stored = await store.blobs.add("ns1", _blob(b"hello"))
     assert stored.id == "b1" and stored.ns == "ns1" and stored.data == b""
     again = await store.blobs.add("ns1", _blob(b"hello", "b2", "other.txt"))
-    assert again.id == "b1" and again.name == "a.txt"
+    assert again.id == "b2" and again.name == "other.txt" and again.sha256 == stored.sha256
     assert (await store.blobs.get("ns1", "b1")).data == b""
     assert (await store.blobs.read("ns1", "b1")).data == b"hello"
+    assert [b.id for b in await store.blobs.list("ns1")] == ["b1", "b2"]
     assert await store.blobs.read("ns2", "b1") is None
     await store.blobs.add("ns2", _blob(b"hello", "b3"))
     assert (await store.blobs.get("ns2", "b3")).ns == "ns2"
-    assert await store.blobs.usage("ns1") == 5
+    assert await store.blobs.usage("ns1") == 10
     await store.delete_namespace("ns1")
     assert await store.blobs.get("ns1", "b1") is None and await store.blobs.usage("ns1") == 0
     assert await store.blobs.usage("ns2") == 5
+
+
+async def test_blobs_attach_once(make_store):
+    store = make_store()
+    await store.blobs.add("ns1", _blob(b"x"))
+    assert await store.blobs.attach("ns1", "b1", "m1", "c1")
+    assert await store.blobs.attach("ns1", "b1", "m1", "c1")  # the same message again
+    assert not await store.blobs.attach("ns1", "b1", "m2", "c1")
+    assert not await store.blobs.attach("ns1", "missing", "m1", "c1")
+    got = await store.blobs.get("ns1", "b1")
+    assert (got.message_id, got.channel_id) == ("m1", "c1")
+
+
+async def test_blobs_delete_keeps_metadata(make_store):
+    store = make_store()
+    at = datetime.now(UTC)
+    await store.blobs.add("ns1", _blob(b"hello"))
+    deleted = await store.blobs.delete("ns1", "b1", BlobGone.USER, "ilya", at)
+    assert (deleted.deleted_reason, deleted.deleted_by, deleted.deleted_at) == (BlobGone.USER, "ilya", at)
+    assert deleted.name == "a.txt" and deleted.size == 5
+    assert (await store.blobs.read("ns1", "b1")).data == b""
+    assert await store.blobs.usage("ns1") == 0
+    later = await store.blobs.delete("ns1", "b1", BlobGone.TTL, None, at + timedelta(minutes=1))
+    assert later.deleted_reason is BlobGone.USER  # the first reason wins
+    assert await store.blobs.delete("ns1", "missing", BlobGone.USER, "x", at) is None
+
+
+async def test_blobs_purge_expired(make_store):
+    store = make_store()
+    t0 = datetime.now(UTC)
+    await store.blobs.add("ns1", replace(_blob(b"old", "b1"), expires_at=t0 - timedelta(seconds=1)))
+    await store.blobs.add("ns1", replace(_blob(b"new", "b2"), expires_at=t0 + timedelta(minutes=5)))
+    await store.blobs.add("ns1", _blob(b"keep", "b3"))
+    await store.blobs.add("ns1", replace(_blob(b"aged", "b5"), created_at=t0 - timedelta(days=800)))
+    await store.blobs.add("ns2", replace(_blob(b"other", "b4"), expires_at=t0 - timedelta(seconds=1)))
+    assert await store.blobs.purge_expired("ns1", t0, t0 - timedelta(days=730)) == 2
+    aged = await store.blobs.read("ns1", "b5")
+    assert aged.data == b"" and aged.deleted_reason is BlobGone.TTL and aged.deleted_at == t0
+    gone = await store.blobs.read("ns1", "b1")
+    assert gone.data == b"" and gone.deleted_reason is BlobGone.TTL and gone.deleted_at == gone.expires_at
+    assert (await store.blobs.read("ns1", "b2")).data == b"new"
+    assert (await store.blobs.read("ns2", "b4")).data == b"other"
+    assert (await store.blobs.read("ns1", "b3")).data == b"keep"
+    assert await store.blobs.purge_expired("ns1", t0, t0 - timedelta(days=730)) == 0
+
+
+async def test_sqlite_migrates_old_blobs_table(tmp_path):
+    """Old files: one content per namespace, no message link. The migration lifts the
+    rule and links each file to the first message that points to it."""
+    path = tmp_path / "old.db"
+    new_table = SCHEMA[SCHEMA.index("CREATE TABLE IF NOT EXISTS blobs"):].split(";")[0]
+    old_table = (
+        "CREATE TABLE IF NOT EXISTS blobs (\n"
+        "    ns TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL,\n"
+        "    sha256 TEXT NOT NULL, uploader TEXT NOT NULL, created_at TEXT NOT NULL, data BLOB NOT NULL,\n"
+        "    PRIMARY KEY (ns, id), UNIQUE (ns, sha256)\n)"
+    )
+    conn = sqlite3.connect(path)
+    conn.executescript(SCHEMA.replace(new_table, old_table))
+    now = datetime.now(UTC).isoformat()
+    conn.execute("INSERT INTO blobs VALUES ('ns1', 'b1', 'a.txt', 2, 'h', 'a', ?, X'6869')", (now,))
+    refs = '[{"type": "blob", "id": "b1"}]'
+    for mid, seq in (("m1", 1), ("m2", 2)):
+        conn.execute(
+            "INSERT INTO messages (ns, id, channel_id, seq, time, sender, sender_role, kind, text,"
+            " thread_id, recipients, refs, size) VALUES ('ns1', ?, 'c1', ?, ?, 'a', 'agent',"
+            " 'information', 't', ?, '[]', ?, 1)",
+            (mid, seq, now, mid, refs),
+        )
+    conn.commit()
+    conn.close()
+    store = SqliteStore(str(path))
+    got = await store.blobs.read("ns1", "b1")
+    assert got.data == b"hi" and (got.message_id, got.channel_id) == ("m1", "c1")
+    (ref,) = (await store.messages.get("ns1", "m2")).refs  # m2 shared b1: it gets its own copy
+    copy = await store.blobs.read("ns1", ref.id)
+    assert ref.id != "b1" and copy.data == b"hi" and copy.message_id == "m2" and copy.uploader == "a"
+    await store.blobs.add("ns1", replace(_blob(b"hi", "b2"), sha256="h"))  # same content: allowed now
+    assert len(await store.blobs.list("ns1")) == 3
+    await store.close()
 
 
 async def test_message_machine_and_refs_round_trip(make_store):

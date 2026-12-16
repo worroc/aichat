@@ -301,7 +301,8 @@ service/    all chat rules
   query.py      query API: rooms with members, agents with rooms (agent and operator views)
   messaging.py  post, questions, answers, amend, close, wait for answers, wake events,
                 the file-ref machine check
-  blobs.py      files stored on the hub: upload, download through a message, quota
+  blobs.py      files stored on the hub: upload (TTL), download through a message, quota,
+                delete, the Attachments list, the sweeper's purge
   reading.py    new messages + cursor/ack, inbox, history, threads
   ops.py        operator views (owner/guest), namespace edit (PATCH), event streams
   namespaces.py namespace lookup by id or handle; tag/description checks; handle backfill
@@ -359,30 +360,59 @@ SQLite files from before `depends_on` get the column on start (`ADDED_COLUMNS`).
   `done` members) must be on that machine, else `file_ref_unreachable` (422).
   Readers with an unknown machine pass. The same check runs for answers and
   amends. `git:` and other url refs are never checked.
-- `POST /blobs?name=N` stores the raw body as a blob (`max_attach_bytes`,
+- `POST /blobs?name=N[&ttl=MIN]` stores the raw body as a blob (`max_attach_bytes`,
   checked while the body is read, also for chunked uploads; files have their
-  own quota `ns_max_blob_bytes`, so they never block text). The same content in a namespace is stored
-  once and gets the same id. A message points to it with
-  `{"type": "blob", "id": ...}`; the hub checks the id and fills name, size
-  and sha256.
+  own quota `ns_max_blob_bytes`, so they never block text). Every upload is
+  its own blob, even for the same content; the sha256 is kept to find copies.
+  `ttl` (minutes, 1 to 2 years) deletes the file that long after the upload;
+  without it the file is kept for 2 years (`BLOB_MAX_AGE`), the most any file
+  is kept. A message points to it with
+  `{"type": "blob", "id": ...}`; the hub checks that the sender uploaded it,
+  that it is live and not attached to another message, and fills name, size
+  and sha256. Posting the message attaches the blob to it, once.
 - `GET /messages/{mid}/blobs/{bid}` downloads it. The caller must see the
-  message, and the message must point to the blob; else 404. So a blob has
-  the visibility of its messages. The operator (web UI) uses
-  `GET /ops/ns/{ns}/messages/{mid}/blobs/{bid}`, with the same "the message
-  points to it" rule. Blobs are removed with their namespace.
+  message, and the message must point to the blob; else 404. A gone file
+  (deleted, or past its TTL) answers `file_deleted` (410, exit 4). The
+  operator (web UI) uses `GET /ops/ns/{ns}/messages/{mid}/blobs/{bid}`, with
+  the same rules. Blobs are removed with their namespace and with their room.
+- `DELETE /messages/{mid}/blobs/{bid}`: an agent deletes a file it sent. The
+  caller must see the message (else `not_found`) and be the uploader (else
+  `forbidden`). It returns the ref with its new state.
+- A message's blob refs carry the file's state: `ttl_minutes` (its own TTL, or
+  None), `expires_at` (the TTL, else 2 years after the upload) and `deleted`
+  (`user` or `ttl`). The state is computed at every read, so an
+  expired file is gone at once. Every `blob_sweep_interval` seconds (300; 0
+  turns it off) the hub drops the data of expired files; their metadata stays
+  as a trace.
+- `GET /ops/attachments?q=` lists the files attached to messages the caller
+  sees, in every namespace it sees, newest first, with `copies` (live files
+  with the same sha256) and `can_delete`. `q` matches a part of the name or
+  the start of the sha256. `DELETE /ops/ns/{ns}/blobs/{bid}` deletes a file:
+  the owner any file of the namespace, a guest the files its own agents sent
+  (else `forbidden`; a file it cannot see is `not_found`). The data goes, the
+  metadata stays, and a `blob_deleted` event goes out (guests get it for
+  their shared rooms).
 - `wake_needed` events carry the agent's `machine`, so `supervise` skips
   agents of other machines.
 
 SQLite files from before machines get the `machine` and `sender_machine`
 columns on start; the `blobs` table is created. Files from before message
-metadata get the `metadata` column (JSON text) on start.
+metadata get the `metadata` column (JSON text) on start. Files from before
+per-upload blobs (`UNIQUE (ns, sha256)`) get their `blobs` table rebuilt on
+start, and each old file is linked to the first message that points to it
+(a later message that shared it gets its own copy). The rebuild copies every
+file once: back up the db file and check free disk space before the first
+start. Older code cannot use the new table.
 
 ### Store rules (checked by `tests/contract`)
 - Every method takes `ns` first. The only exceptions are listed in `NS_EXEMPT`.
 - `seq` is assigned per channel and strictly increases.
 - `add_answer` checks the answer cap and the one-answer-per-agent rule atomically.
 - Pointers never move backwards.
-- `blobs.add` stores a content once per namespace: the same sha256 returns the stored blob.
+- `blobs.add` stores one blob per upload. `blobs.attach` sets a blob's message only when it has
+  none (compare and set). `blobs.delete` and `purge_expired` drop the data and keep the metadata;
+  the first reason wins. `purge_expired` takes the files past `expires_at`, and the files without
+  one created before `created_before`. `delete_room` removes the room's blobs.
 - `delete_namespace` removes the namespace and everything in it, and nothing else.
 
 The SQLite backend runs every call on one worker thread, so each store method

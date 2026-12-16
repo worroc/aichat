@@ -17,7 +17,7 @@ import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, contextmanager
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -27,6 +27,7 @@ from aichat_protocol.errors import ErrorCode
 from ..domain import (
     AuditEntry,
     Blob,
+    BlobGone,
     Channel,
     ChannelKind,
     Closed,
@@ -102,7 +103,9 @@ CREATE INDEX IF NOT EXISTS messages_answers ON messages (ns, answer_to);
 CREATE TABLE IF NOT EXISTS blobs (
     ns TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL,
     sha256 TEXT NOT NULL, uploader TEXT NOT NULL, created_at TEXT NOT NULL, data BLOB NOT NULL,
-    PRIMARY KEY (ns, id), UNIQUE (ns, sha256)
+    expires_at TEXT, deleted_at TEXT, deleted_reason TEXT, deleted_by TEXT,
+    message_id TEXT, channel_id TEXT,
+    PRIMARY KEY (ns, id)
 );
 CREATE TABLE IF NOT EXISTS pointers (
     ns TEXT NOT NULL, reader TEXT NOT NULL, channel_id TEXT NOT NULL, seq INTEGER NOT NULL,
@@ -155,7 +158,7 @@ NS_TABLES = (
 )
 
 # Tables cleared by Store.delete_room (each has ns and channel_id columns).
-ROOM_TABLES = ("memberships", "messages", "pointers")
+ROOM_TABLES = ("memberships", "messages", "pointers", "blobs")
 
 # Columns added after a table was first shipped: (table, column, definition).
 # Db.__init__ adds the ones an older database file lacks.
@@ -217,6 +220,8 @@ class Db:
         self.conn.execute("PRAGMA synchronous=NORMAL")
         self.conn.executescript(SCHEMA)
         self._add_missing_columns()
+        self._migrate_blobs()
+        self.conn.execute("CREATE INDEX IF NOT EXISTS blobs_sha256 ON blobs (ns, sha256)")
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="aichat-sqlite")
 
     def _add_missing_columns(self) -> None:
@@ -224,6 +229,56 @@ class Db:
             present = {row["name"] for row in self.conn.execute(f"PRAGMA table_info({table})")}
             if column not in present:
                 self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+
+    def _migrate_blobs(self) -> None:
+        """Old files stored a content once per namespace (UNIQUE (ns, sha256)) and knew no
+        message. Rebuild the table without that rule, then link each file to the first
+        message that points to it."""
+        create = self.one("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'blobs'")
+        if create is None or "UNIQUE (ns, sha256)" not in create["sql"]:
+            return
+        old = "ns, id, name, size, sha256, uploader, created_at, data"
+        with self.write():
+            self.conn.execute("ALTER TABLE blobs RENAME TO blobs_old")
+            self.conn.execute(SCHEMA[SCHEMA.index("CREATE TABLE IF NOT EXISTS blobs"):].split(";")[0])
+            self.conn.execute(f"INSERT INTO blobs ({old}) SELECT {old} FROM blobs_old")
+            self.conn.execute("DROP TABLE blobs_old")
+            self._link_blobs()
+
+    def _link_blobs(self) -> None:
+        """Each old file goes to the first message that points to it. A later message that
+        shared it (the old dedupe) gets its own copy, uploaded by that message's sender, so a
+        delete never reaches another person's message."""
+        rows = self.all(
+            "SELECT ns, id, channel_id, sender, refs FROM messages"
+            " WHERE refs LIKE '%\"blob\"%' ORDER BY time"
+        )
+        for row in rows:
+            refs = json.loads(row["refs"])
+            changed = [self._link_ref(row, ref) for ref in refs if ref.get("type") == "blob" and ref.get("id")]
+            if any(changed):
+                self.run("UPDATE messages SET refs = ? WHERE ns = ? AND id = ?", json.dumps(refs), row["ns"], row["id"])
+
+    def _link_ref(self, msg: sqlite3.Row, ref: dict[str, Any]) -> bool:
+        """Link the blob to ``msg``; give ``msg`` a copy when another message has it. True when
+        ``ref`` now points to a copy."""
+        linked = self.run(
+            "UPDATE blobs SET message_id = ?, channel_id = ?"
+            " WHERE ns = ? AND id = ? AND (message_id IS NULL OR message_id = ?)",
+            msg["id"], msg["channel_id"], msg["ns"], ref["id"], msg["id"],
+        )
+        if linked:
+            return False
+        copy_id = str(uuid.uuid4())
+        copied = self.run(
+            "INSERT INTO blobs (ns, id, name, size, sha256, uploader, created_at, data, message_id,"
+            " channel_id) SELECT ns, ?, name, size, sha256, ?, created_at, data, ?, ? FROM blobs"
+            " WHERE ns = ? AND id = ?",
+            copy_id, msg["sender"], msg["id"], msg["channel_id"], msg["ns"], ref["id"],
+        )
+        if copied:
+            ref["id"] = copy_id
+        return bool(copied)
 
     async def call(self, fn: Callable[..., Any], *args: Any) -> Any:
         return await asyncio.get_running_loop().run_in_executor(self._pool, fn, *args)
@@ -799,7 +854,10 @@ def _message(row: sqlite3.Row) -> Message:
     )
 
 
-BLOB_META = "ns, id, name, size, sha256, uploader, created_at"
+BLOB_META = (
+    "ns, id, name, size, sha256, uploader, created_at, expires_at, deleted_at, deleted_reason,"
+    " deleted_by, message_id, channel_id"
+)
 
 
 class SqliteBlobs:
@@ -807,18 +865,17 @@ class SqliteBlobs:
         self._db = db
 
     async def add(self, ns: str, blob: Blob) -> Blob:
-        return await self._db.call(self._add, ns, blob)
+        await self._db.call(self._add, ns, blob)
+        return replace(blob, ns=ns, data=b"")
 
-    def _add(self, ns: str, b: Blob) -> Blob:
+    def _add(self, ns: str, b: Blob) -> None:
         with self._db.write():
             self._db.run(
-                "INSERT OR IGNORE INTO blobs VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                ns, b.id, b.name, b.size, b.sha256, b.uploader, _ts(b.created_at), b.data,
+                f"INSERT INTO blobs ({BLOB_META}, data) VALUES ({', '.join('?' * 14)})",
+                ns, b.id, b.name, b.size, b.sha256, b.uploader, _ts(b.created_at),
+                _ts(b.expires_at), _ts(b.deleted_at), _gone(b.deleted_reason), b.deleted_by,
+                b.message_id, b.channel_id, b.data,
             )
-            row = self._db.one(
-                f"SELECT {BLOB_META} FROM blobs WHERE ns = ? AND sha256 = ?", ns, b.sha256
-            )
-            return _blob(row)
 
     async def get(self, ns: str, blob_id: str) -> Blob | None:
         row = await self._db.call(
@@ -828,18 +885,73 @@ class SqliteBlobs:
 
     async def read(self, ns: str, blob_id: str) -> Blob | None:
         row = await self._db.call(
-            self._db.one, "SELECT * FROM blobs WHERE ns = ? AND id = ?", ns, blob_id
+            self._db.one, f"SELECT {BLOB_META}, data FROM blobs WHERE ns = ? AND id = ?", ns, blob_id
         )
         return None if row is None else _blob(row)
 
+    async def list(self, ns: str) -> list[Blob]:
+        rows = await self._db.call(
+            self._db.all, f"SELECT {BLOB_META} FROM blobs WHERE ns = ? ORDER BY created_at, id", ns
+        )
+        return [_blob(r) for r in rows]
+
     async def usage(self, ns: str) -> int:
         row = await self._db.call(
-            self._db.one, "SELECT COALESCE(SUM(size), 0) AS bytes FROM blobs WHERE ns = ?", ns
+            self._db.one,
+            "SELECT COALESCE(SUM(LENGTH(data)), 0) AS bytes FROM blobs WHERE ns = ?", ns,
         )
         return row["bytes"]
 
+    async def attach(self, ns: str, blob_id: str, message_id: str, channel_id: str) -> bool:
+        return await self._db.call(self._attach, ns, blob_id, message_id, channel_id)
+
+    def _attach(self, ns: str, blob_id: str, message_id: str, channel_id: str) -> bool:
+        with self._db.write():
+            changed = self._db.run(
+                "UPDATE blobs SET message_id = ?, channel_id = ?"
+                " WHERE ns = ? AND id = ? AND (message_id IS NULL OR message_id = ?)",
+                message_id, channel_id, ns, blob_id, message_id,
+            )
+        return changed == 1
+
+    async def delete(
+        self, ns: str, blob_id: str, reason: BlobGone, by: str | None, at: datetime
+    ) -> Blob | None:
+        return await self._db.call(self._delete, ns, blob_id, reason, by, at)
+
+    def _delete(
+        self, ns: str, blob_id: str, reason: BlobGone, by: str | None, at: datetime
+    ) -> Blob | None:
+        with self._db.write():
+            self._db.run(
+                "UPDATE blobs SET data = X'', deleted_at = ?, deleted_reason = ?, deleted_by = ?"
+                " WHERE ns = ? AND id = ? AND deleted_reason IS NULL",
+                _ts(at), reason.value, by, ns, blob_id,
+            )
+            row = self._db.one(f"SELECT {BLOB_META} FROM blobs WHERE ns = ? AND id = ?", ns, blob_id)
+        return None if row is None else _blob(row)
+
+    async def purge_expired(self, ns: str, now: datetime, created_before: datetime) -> int:
+        return await self._db.call(self._purge_expired, ns, now, created_before)
+
+    def _purge_expired(self, ns: str, now: datetime, created_before: datetime) -> int:
+        """Times are ISO strings in UTC with the same format, so they sort as text."""
+        with self._db.write():
+            return self._db.run(
+                "UPDATE blobs SET data = X'', deleted_at = COALESCE(expires_at, ?), deleted_reason = ?"
+                " WHERE ns = ? AND deleted_reason IS NULL AND ("
+                " (expires_at IS NOT NULL AND expires_at <= ?)"
+                " OR (expires_at IS NULL AND created_at <= ?))",
+                _ts(now), BlobGone.TTL.value, ns, _ts(now), _ts(created_before),
+            )
+
+
+def _gone(reason: BlobGone | None) -> str | None:
+    return None if reason is None else reason.value
+
 
 def _blob(row: sqlite3.Row) -> Blob:
+    reason = row["deleted_reason"]
     return Blob(
         ns=row["ns"],
         id=row["id"],
@@ -849,6 +961,12 @@ def _blob(row: sqlite3.Row) -> Blob:
         uploader=row["uploader"],
         created_at=_dt(row["created_at"]),
         data=bytes(row["data"]) if "data" in row.keys() else b"",
+        expires_at=_dt(row["expires_at"]),
+        deleted_at=_dt(row["deleted_at"]),
+        deleted_reason=BlobGone(reason) if reason else None,
+        deleted_by=row["deleted_by"],
+        message_id=row["message_id"],
+        channel_id=row["channel_id"],
     )
 
 
