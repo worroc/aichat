@@ -1,13 +1,15 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { HumanResponse, MessageMetadata, MessageOut, Ref } from "../api/client";
 import { humanApi, opsApi } from "../api/client";
 import { useRoute } from "../lib/router";
 import { fileGone, goneText, saveFile } from "../lib/files";
+import { useLaneStyle } from "../lib/lanes";
 import { fullTime, clockTime, untilTime } from "../lib/time";
 import { useNow } from "../lib/useNow";
-import { Badge } from "./Badge";
 import { ErrorBox } from "./ErrorBox";
+import { IconButton } from "./Icon";
 import { TrashButton } from "./TrashButton";
+import { displayName, WhoIcon } from "./Who";
 
 /** Only http(s) links become anchors; anything else is shown as text. */
 function safeUrl(url: string | null): string | null {
@@ -110,7 +112,14 @@ function PinButton({ m, human }: { m: MessageOut; human: HumanResponse | null })
   };
   return (
     <>
-      <button type="button" className={`pin ${pinned ? "on" : ""}`} title={pinned ? "unpin" : "pin"} onClick={toggle}>
+      <button
+        type="button"
+        className={`pin ${pinned ? "on" : ""}`}
+        title={pinned ? "Unpin" : "Pin to the top of the room"}
+        aria-label={pinned ? "Unpin" : "Pin"}
+        aria-pressed={pinned}
+        onClick={toggle}
+      >
         📌
       </button>
       <ErrorBox error={error} onClose={() => setError(null)} />
@@ -130,15 +139,29 @@ function MetaMarks({ meta }: { meta: MessageMetadata | null | undefined }) {
   );
 }
 
-export function QuestionStatus({ m }: { m: MessageOut }) {
+const CLOSED_TEXT: Record<string, string> = {
+  max_answers: "closed, all answers in",
+  closed: "closed by the sender",
+  expired: "expired",
+};
+const METER_MAX = 12; // slots drawn; a larger limit still shows its numbers
+
+/** A question's answers as a row of slots, one per answer it waits for, filled as answers come in. */
+export function AnswerMeter({ m }: { m: MessageOut }) {
   if (m.kind !== "question") return null;
-  const count = `${m.answers_count ?? 0}/${m.max_agents_answers ?? 1} answers`;
-  return m.closed ? (
-    <Badge tone="closed" title={m.closed_reason ?? ""}>
-      closed: {m.closed_reason} ({count})
-    </Badge>
-  ) : (
-    <Badge tone="open">open ({count})</Badge>
+  const want = m.max_agents_answers ?? 1;
+  const got = m.answers_count ?? 0;
+  const state = m.closed ? (CLOSED_TEXT[m.closed_reason ?? "closed"] ?? "closed") : "open";
+  const label = `${got} of ${want} ${want === 1 ? "answer" : "answers"}, ${state}`;
+  return (
+    <div className={`meter ${m.closed ? "meter-closed" : "meter-open"}`}>
+      <span className="meter-slots" aria-hidden="true">
+        {Array.from({ length: Math.min(want, METER_MAX) }, (_, i) => (
+          <i key={i} className={i < got ? "on" : undefined} />
+        ))}
+      </span>
+      <span className="meter-text">{label}</span>
+    </div>
   );
 }
 
@@ -146,8 +169,10 @@ function AnswerForm({ question, human, onDone }: { question: MessageOut; human: 
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const hintId = useId();
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy || !text.trim()) return;
     setBusy(true);
     setError(null);
     try {
@@ -160,16 +185,34 @@ function AnswerForm({ question, human, onDone }: { question: MessageOut; human: 
       setBusy(false);
     }
   };
+  // Like the composer: Enter sends, Shift+Enter adds a line (not while an input method composes); Escape cancels.
+  const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      onDone();
+      return;
+    }
+    if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+    e.preventDefault();
+    void submit(e);
+  };
   return (
     <form className="answer-form" onSubmit={submit} onClick={(e) => e.stopPropagation()}>
-      <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder={`Answer as ${human.name}`} rows={2} />
+      <textarea
+        autoFocus
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={onKeyDown}
+        placeholder={`Answer as ${displayName(human.name)}`}
+        aria-describedby={hintId}
+        rows={2}
+      />
       <div className="row">
-        <button type="submit" disabled={busy || !text.trim()}>
-          Send answer
-        </button>
-        <button type="button" className="link" onClick={onDone}>
-          cancel
-        </button>
+        <span id={hintId} className="muted small" aria-live="polite">
+          {busy ? "Sending…" : "Enter to send, Shift+Enter for a new line, Esc to cancel"}
+        </span>
+        <span className="grow" />
+        <IconButton icon="close" label="Cancel the answer" onClick={onDone} />
       </div>
       <ErrorBox error={error} onClose={() => setError(null)} />
     </form>
@@ -187,56 +230,65 @@ interface Props {
   marker?: "new" | "reply";
 }
 
+/** What the head says after the sender: "admin" (the icon already tells a human from an agent). */
+function RoleWord({ m }: { m: MessageOut }) {
+  if (m.sender_role !== "admin") return null;
+  return <span className={`role-word role-${m.sender_role}`}>{m.sender_role}</span>;
+}
+
+/**
+ * One row of the transcript. The left lane is the sender's color; a question carries its answer meter.
+ * The thread opens with the Thread button, so it works from the keyboard as well.
+ */
 export function MessageItem({ m, human, onOpenThread, showChannel, destination, marker }: Props) {
   const [answering, setAnswering] = useState(false);
+  const laneStyle = useLaneStyle();
   const canAnswer = human && m.kind === "question" && !m.closed && m.sender !== human.name;
   const painted = metaStyle(m.metadata);
+  const pinned = !!m.metadata?.pinned;
+  const classes = ["msg", `msg-${m.kind}`, painted && "painted", pinned && "pinned-msg"].filter(Boolean).join(" ");
   return (
-    <li className={`msg msg-${m.kind}${painted ? " painted" : ""}`} style={painted} onClick={() => onOpenThread?.(m)} title={onOpenThread ? "Open thread" : undefined}>
+    <li className={classes} style={{ ...laneStyle(m.sender, m.sender_role), ...painted }}>
       <div className="msg-head">
         {marker && (
           <span className={`marker marker-${marker}`} title={marker === "reply" ? "response" : "new message"}>
             {marker === "reply" ? "↩" : "✉"}
           </span>
         )}
-        <strong className="sender" title={m.sender_machine ? `on ${m.sender_machine}` : undefined}>
-          {m.sender}
-          {destination && <> &rarr; {destination}</>}
+        <strong className="sender" title={m.sender_machine ? `${m.sender} on ${m.sender_machine}` : m.sender}>
+          <WhoIcon name={m.sender} role={m.sender_role} />
+          {displayName(m.sender)}
         </strong>
-        <Badge tone={`role-${m.sender_role}`}>{m.sender_role}</Badge>
-        <Badge tone={`kind-${m.kind}`}>{m.kind}</Badge>
-        <QuestionStatus m={m} />
-        {showChannel && !destination && <span className="muted">{m.channel}</span>}
+        {destination && <span className="muted">to {destination}</span>}
+        <RoleWord m={m} />
+        {m.kind === "answer" && <span className="kind-word">answer</span>}
         {m.to.length > 0 && <span className="muted">to {m.to.join(", ")}</span>}
-        <span className="muted" title={fullTime(m.time)}>
-          {clockTime(m.time)} #{m.seq}
-        </span>
-        {m.amended_at && <span className="muted">(amended)</span>}
+        {showChannel && !destination && <span className="muted">in {m.channel}</span>}
         <MetaMarks meta={m.metadata} />
         <span className="grow" />
+        {m.amended_at && <span className="muted small">amended</span>}
+        {canAnswer && !answering && (
+          <IconButton icon="reply" label="Answer this question" tone="accent" className="answer" onClick={() => setAnswering(true)} />
+        )}
+        {onOpenThread && (
+          <IconButton icon="thread" label="Open the thread" tone="accent" className="thread-link" onClick={() => onOpenThread(m)} />
+        )}
+        <time className="stamp" dateTime={m.time} title={`${fullTime(m.time)}, message ${m.seq}`}>
+          {clockTime(m.time)}
+        </time>
         <PinButton m={m} human={human} />
       </div>
       {/* Rendered as a text node: never as HTML. */}
       <div className="msg-text">{m.text}</div>
+      <AnswerMeter m={m} />
       {m.refs.length > 0 && (
-        <ul className="refs" onClick={(e) => e.stopPropagation()}>
+        <ul className="refs">
           {m.refs.map((r, i) => (
             <li key={i}>
               <RefView r={r} messageId={m.id} />
             </li>
           ))}
         </ul>
-      )}
-      {canAnswer && !answering && (
-        <button
-          className="small"
-          onClick={(e) => {
-            e.stopPropagation();
-            setAnswering(true);
-          }}
-        >
-          Answer
-        </button>
       )}
       {canAnswer && answering && human && <AnswerForm question={m} human={human} onDone={() => setAnswering(false)} />}
     </li>

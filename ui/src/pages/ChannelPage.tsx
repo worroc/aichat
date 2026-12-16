@@ -1,16 +1,20 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { opsApi, type ChannelOut, type HumanResponse, type MessageOut, type OpsIdentityOut } from "../api/client";
 import { Composer, type Target } from "../components/Composer";
 import { ErrorBox } from "../components/ErrorBox";
 import { MessageItem } from "../components/MessageItem";
 import { RoomSharing } from "../components/ShareRoom";
+import { SortToggle } from "../components/SortToggle";
 import { RoomActions } from "../components/RoomAdmin";
 import { AddGuestAgent } from "../components/AddGuestAgent";
 import { ThreadView } from "../components/ThreadView";
+import { displayName, Who } from "../components/Who";
 import { matchesSearch } from "../lib/search";
 import { useAsync } from "../lib/useAsync";
 
 const PAGE = 100;
+/** Within this many pixels of the newest end, the view keeps following new messages. */
+const NEAR = 80;
 const DM_PREFIX = "dm:";
 
 interface Props {
@@ -62,7 +66,7 @@ function Filters(props: {
           <option value="">all</option>
           {props.senders.map((s) => (
             <option key={s} value={s}>
-              {s}
+              {displayName(s)}
             </option>
           ))}
         </select>
@@ -76,9 +80,7 @@ function Filters(props: {
           <option value="answer">answer</option>
         </select>
       </label>
-      <button className="link" onClick={() => props.setNewestFirst(!props.newestFirst)}>
-        {props.newestFirst ? "newest first ↓" : "oldest first ↑"}
-      </button>
+      <SortToggle newestFirst={props.newestFirst} onChange={props.setNewestFirst} />
       <span className="muted small">
         {props.shown} of {props.total}
       </span>
@@ -121,7 +123,7 @@ export function ChannelPage({ ns, channelId, channel, agents, human, version, ow
   const [sender, setSender] = useState("");
   const [kind, setKind] = useState("");
   const [text, setText] = useState("");
-  const [newestFirst, setNewestFirst] = useState(true); // the latest message on top
+  const [newestFirst, setNewestFirst] = useState(false); // a chat: oldest on top, new messages arrive at the bottom
   const [older, setOlder] = useState<{ messages: MessageOut[]; hasMore: boolean } | null>(null);
   const [olderError, setOlderError] = useState<unknown>(null);
   const [threadId, setThreadId] = useState<string | null>(null);
@@ -144,30 +146,58 @@ export function ChannelPage({ ns, channelId, channel, agents, human, version, ow
   const pinned = loaded.filter((m) => m.metadata?.pinned);
   const hasMore = older ? older.hasMore : (latest.data?.has_more ?? false);
 
+  // Scrolling like a chat: the view follows new messages only while it is at the newest end
+  // (the bottom, or the top when newest first). Scrolled away to read, it stays put.
+  const scroller = useRef<HTMLDivElement>(null);
+  const atNewest = useRef(true);
+  const keepFromBottom = useRef<number | null>(null); // set while older messages load in above
+  const onScroll = () => {
+    const box = scroller.current;
+    if (!box) return;
+    const fromBottom = box.scrollHeight - box.scrollTop - box.clientHeight;
+    atNewest.current = newestFirst ? box.scrollTop < NEAR : fromBottom < NEAR;
+  };
+
   const loadOlder = async () => {
     if (loaded.length === 0) return;
     setOlderError(null);
     try {
       const page = await opsApi.messages(ns, { ...filter, before_seq: loaded[0].seq, limit: PAGE });
+      const box = scroller.current;
+      if (box && !newestFirst) keepFromBottom.current = box.scrollHeight - box.scrollTop;
       setOlder({ messages: [...page.messages, ...(older?.messages ?? [])], hasMore: page.has_more });
     } catch (exc) {
       setOlderError(exc);
     }
   };
 
-  // Keep the latest message in view: at the top when newest first, else at the bottom.
-  // Not after older pages were loaded, so reading back is not interrupted.
-  const scroller = useRef<HTMLDivElement>(null);
+  // A message you just sent, another room or the other order: jump to the newest end.
+  const posted = () => {
+    atNewest.current = true;
+    latest.reload();
+  };
+  const viewKey = `${channelId}|${newestFirst}`;
+  const shownKey = useRef(viewKey);
+
   const newest = latest.data?.messages.at(-1)?.id;
-  useEffect(() => {
+  useLayoutEffect(() => {
     const box = scroller.current;
-    if (!box || older) return;
-    box.scrollTop = newestFirst ? 0 : box.scrollHeight;
-  }, [newest, older, newestFirst]);
+    if (!box) return;
+    if (shownKey.current !== viewKey) {
+      shownKey.current = viewKey;
+      atNewest.current = true;
+    }
+    if (keepFromBottom.current !== null) {
+      box.scrollTop = box.scrollHeight - keepFromBottom.current; // older messages above: keep your place
+      keepFromBottom.current = null;
+      return;
+    }
+    if (atNewest.current) box.scrollTop = newestFirst ? 0 : box.scrollHeight;
+  }, [newest, older, viewKey, newestFirst, messages.length]);
 
   const senders = [...new Set([...agents.map((a) => a.name), ...(channel?.members ?? [])])].sort();
   const target = composerTarget(channelId, channel, human);
-  const title = channel ? (channel.kind === "room" ? "#" + channel.name : channel.name.replace("|", " ↔ ")) : channelId;
+  const title = channel ? (channel.kind === "room" ? "#" + channel.name : channel.name.split("|").map(displayName).join(" ↔ ")) : channelId;
 
   return (
     <div className={`channel chat ${threadId ? "with-thread" : ""}`}>
@@ -175,10 +205,11 @@ export function ChannelPage({ ns, channelId, channel, agents, human, version, ow
         <header className="channel-head">
           <div className="row wrap">
             <h2>{title}</h2>
+            {channel && <SharedLine channel={channel} />}
+            <span className="grow" />
             {owner && channel && isRoom && <RoomSharing ns={ns} channel={channel} invitations={invitations} />}
             {owner && channel && isRoom && <RoomActions ns={ns} channel={channel} />}
             {!owner && channel?.owner && isRoom && <AddGuestAgent ns={ns} room={channel.name} />}
-            {channel && <SharedLine channel={channel} />}
           </div>
           {channel?.owner && (
             <div className="shared-warning small">
@@ -186,10 +217,14 @@ export function ChannelPage({ ns, channelId, channel, agents, human, version, ow
             </div>
           )}
           {channel && (
-            <span className="muted">
-              {channel.members.length} members: {channel.members.join(", ")} &middot; history {channel.history} &middot; last
-              seq {channel.last_seq}
-            </span>
+            <div className="members" title={`history: ${channel.history}, last message ${channel.last_seq}`}>
+              <span className="muted">{channel.members.length} members</span>
+              {channel.members.map((n) => (
+                <span key={n} className="member">
+                  <Who name={n} />
+                </span>
+              ))}
+            </div>
           )}
           <Filters
             senders={senders}
@@ -207,7 +242,7 @@ export function ChannelPage({ ns, channelId, channel, agents, human, version, ow
         </header>
         {pinned.length > 0 && (
           <section className="pinned" title="pinned messages among the loaded ones">
-            <h4>📌 Pinned</h4>
+            <h4>Pinned</h4>
             <ul className="messages">
               {pinned.map((m) => (
                 <MessageItem key={m.id} m={m} human={human} onOpenThread={(msg) => setThreadId(msg.thread_id)} />
@@ -215,7 +250,7 @@ export function ChannelPage({ ns, channelId, channel, agents, human, version, ow
             </ul>
           </section>
         )}
-        <div className="chat-scroll" ref={scroller}>
+        <div className={`chat-scroll ${newestFirst ? "" : "from-bottom"}`} ref={scroller} onScroll={onScroll}>
           <ErrorBox error={latest.error} />
           <ErrorBox error={olderError} onClose={() => setOlderError(null)} />
           {hasMore && !newestFirst && (
@@ -237,7 +272,7 @@ export function ChannelPage({ ns, channelId, channel, agents, human, version, ow
             </button>
           )}
         </div>
-        {target && human && <Composer human={human} target={target} onPosted={latest.reload} />}
+        {target && human && <Composer human={human} target={target} onPosted={posted} />}
       </div>
       {threadId && (
         <ThreadView ns={ns} threadId={threadId} version={version} human={human} onClose={() => setThreadId(null)} />

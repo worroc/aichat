@@ -1,5 +1,7 @@
 import type { HumanResponse } from "../api/client";
 import { ErrorBox } from "./ErrorBox";
+import { IconButton } from "./Icon";
+import { Who } from "./Who";
 
 interface Props {
   name: string;
@@ -15,14 +17,10 @@ export function HumanPanel({ name, human, error, onChangeName }: Props) {
       <h4>You</h4>
       <div className="row">
         <strong className="clip" title={name}>
-          {name}
+          <Who name={name} role="human" />
         </strong>
         <span className="grow" />
-        {onChangeName && (
-          <button className="link" onClick={onChangeName}>
-            change name
-          </button>
-        )}
+        {onChangeName && <IconButton icon="edit" label="Change the name you post as" tone="accent" onClick={onChangeName} />}
       </div>
       {!human && !error && <span className="muted small">joining...</span>}
       <ErrorBox error={error} />

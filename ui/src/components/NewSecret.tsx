@@ -10,7 +10,7 @@ export function NewSecret({ title, secret, onClose }: { title: React.ReactNode; 
       </p>
       <div className="row">
         <code className="secret">{secret}</code>
-        <CopyButton text={secret} />
+        <CopyButton text={secret} label="Copy the key" />
         <button className="link" onClick={onClose}>
           done
         </button>

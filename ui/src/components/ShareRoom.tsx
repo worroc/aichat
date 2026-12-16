@@ -4,6 +4,7 @@ import { INVITATION_MESSAGE_MAX, opsApi, type ChannelOut, type InvitationOut } f
 import type { InvitationPlace } from "../lib/invitations";
 import { useAsync, type AsyncState } from "../lib/useAsync";
 import { ErrorBox } from "./ErrorBox";
+import { IconButton } from "./Icon";
 import { InvitationText } from "./InvitationText";
 import { Modal } from "./Modal";
 import { TrashButton } from "./TrashButton";
@@ -163,9 +164,7 @@ export function RoomSharing({
   };
   return (
     <div className="row wrap room-sharing">
-      <button type="button" className="outline" onClick={() => setOpen(true)} title="invite a person to this room">
-        Share
-      </button>
+      <IconButton icon="share" label={`Share #${channel.name} with a person`} tone="accent" onClick={() => setOpen(true)} />
       {pending.map((inv) => (
         <span key={inv.id} className="pending-invite" title={inv.message || undefined}>
           invited {inv.person} as {inv.agent_name} · pending

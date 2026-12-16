@@ -1,45 +1,81 @@
+/* Colors: charcoal surfaces, pink for primary and selected, teal links, a light header bar.
+   Dark only. Ratios are WCAG contrast against --panel unless noted. */
 :root {
-  color-scheme: light dark;
-  --bg: #f6f7f9;
-  --panel: #ffffff;
-  --panel-2: #eef0f4;
-  --text: #1c2230;
-  --muted: #667085;
-  --border: #d9dde5;
-  --accent: #2f6fdb;
+  color-scheme: dark;
+  /* brand */
+  --pink: #ff286e; /* focus rings, edges, highlights; never text (4.04:1) */
+  --pink-text: #ff4783; /* pink text on dark surfaces, 4.53:1 */
+  --teal: #3bbdcd;
+  /* surfaces */
+  --bg: #1c1f2a;
+  --panel: #252834;
+  --panel-2: #2e3140;
+  --panel-low: #1f222e;
+  --text: #c9cdd5; /* 9.20:1 */
+  --text-strong: #eef0f4;
+  --muted: #9a9ba3; /* 4.66:1 on --panel-2 */
+  --border: #393d4e;
+  --hairline: rgb(255 255 255 / 7%);
+  /* actions */
+  --accent: var(--teal); /* links, 6.53:1 */
+  --accent-bg: #e0185a; /* primary buttons: white on it is 4.72:1 (on #ff286e it is 3.63:1) */
+  --accent-bg-hover: #d81b5a;
   --accent-text: #ffffff;
-  --danger: #c0352b;
-  --danger-bg: #fdecea;
-  --warn-bg: #fff4d6;
-  --ok: #1f8a4c;
-  --q: #7a4bd1;
-  --a: #1f8a4c;
-  --info: #5a6b85;
-  --shared: #0f7f8c;
-  --shared-bg: #e3f5f6;
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --danger: #f57e4c; /* 5.57:1 */
+  --danger-bg: rgb(245 126 76 / 12%); /* --danger on it: 4.64:1 */
+  --count-bg: #e0185a;
+  --warn-bg: rgb(229 183 15 / 10%);
+  /* status and kinds */
+  --ok: #5cb85c; /* 5.91:1 */
+  --q: #a78bfa; /* 5.39:1 */
+  --a: #5cb85c;
+  --info: #9a9ba3;
+  --shared: var(--teal);
+  --shared-bg: rgb(59 189 205 / 8%);
+  --badge-pending: #e5b70f; /* 7.76:1 */
+  --badge-parked: #6ea8ff; /* 6.08:1 */
+  --badge-admin: #f57e4c;
+  --badge-human: var(--pink-text);
+  /* sender lanes: six colors, each 5.3:1 or more on --bg; humans get --pink-text */
+  --c0: #3bbdcd;
+  --c1: #a78bfa;
+  --c2: #e5b70f;
+  --c3: #5cb85c;
+  --c4: #f57e4c;
+  --c5: #6ea8ff;
+  /* header bar: light, navy text */
+  --header-bg: #dadfe4;
+  --header-text: #14215f; /* 11.08:1 */
+  --header-muted: #4a5478; /* 5.53:1 */
+  --header-link: #0f6b78; /* 4.61:1; teal itself is 1.68:1 on the light bar */
+  /* Type: each system's own interface font, so the UI reads like the desktop around it
+     (San Francisco on macOS, Segoe UI Variable on Windows 11, Roboto or Cantarell on Linux).
+     Text sizes use the text cut; headings use Windows' display cut (SF switches by itself). */
+  --font-text: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, Roboto, Cantarell,
+    "Helvetica Neue", Arial, sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Display", "Segoe UI", system-ui, Roboto,
+    Cantarell, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, "Cascadia Mono", Consolas, "Liberation Mono", Menlo, monospace;
+  font-family: var(--font-text);
   font-size: 14px;
   line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+/* Form controls do not inherit the page font by default. */
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
 }
 
-@media (prefers-color-scheme: dark) {
+/* Increase Contrast: stronger secondary text and control edges. */
+@media (prefers-contrast: more) {
   :root {
-    --bg: #12151b;
-    --panel: #1a1e26;
-    --panel-2: #232834;
-    --text: #e3e7ee;
-    --muted: #8d97a8;
-    --border: #2e3442;
-    --accent: #5b8ff0;
-    --danger: #ff7b70;
-    --danger-bg: #3a1d1b;
-    --warn-bg: #3a3118;
-    --ok: #4cc27f;
-    --q: #b193f5;
-    --a: #4cc27f;
-    --info: #9aa7bd;
-    --shared: #4fc4cf;
-    --shared-bg: #15302f;
+    --muted: #b4b6bd;
+    --border: #6a6e80;
+    --hairline: rgb(255 255 255 / 22%);
   }
 }
 
@@ -62,8 +98,8 @@ a:hover {
 }
 
 code {
-  font-family: ui-monospace, "SFMono-Regular", Menlo, monospace;
-  font-size: 0.92em;
+  font-family: var(--mono);
+  font-size: 0.9em;
 }
 
 h1,
@@ -71,13 +107,29 @@ h2,
 h3,
 h4 {
   margin: 0 0 0.6rem;
+  color: var(--text-strong);
+}
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+/* counts, times and meters line up when their digits have one width */
+table,
+.count,
+.count-badge,
+.stamp,
+.meter-text,
+.ns-item-facts {
+  font-variant-numeric: tabular-nums;
 }
 h4 {
-  font-size: 0.78rem;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  font-size: 0.86rem;
+  font-weight: 600;
   color: var(--muted);
-  margin-top: 1rem;
+  margin-top: 1.1rem;
 }
 
 input,
@@ -90,42 +142,161 @@ button {
 input,
 select,
 textarea {
-  background: var(--panel);
+  background: rgb(0 0 0 / 25%);
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 0.35rem 0.5rem;
+}
+input:focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  border-color: var(--pink);
+}
+input::placeholder,
+textarea::placeholder {
+  color: var(--muted);
+}
+select option {
+  background: var(--panel-2);
+}
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--pink);
+}
+:focus-visible {
+  outline: 2px solid var(--pink);
+  outline-offset: 2px;
 }
 textarea {
   width: 100%;
   resize: vertical;
 }
+/* Buttons: quiet by default with a teal hover; a form's submit button is the pink primary. */
 button {
-  background: var(--accent);
-  color: var(--accent-text);
-  border: none;
+  background: rgb(255 255 255 / 4%);
+  color: var(--text);
+  border: 1px solid var(--hairline);
   border-radius: 6px;
   padding: 0.35rem 0.8rem;
   cursor: pointer;
+  font-weight: 600;
+}
+/* :where() keeps these at element weight, so the button classes below (link, icon, outline, ...) win. */
+button:where(:hover:not(:disabled)) {
+  background: rgb(59 189 205 / 10%);
+  color: var(--teal);
+  border-color: rgb(59 189 205 / 30%);
+}
+button:where([type="submit"]),
+button.add-button {
+  background: var(--accent-bg);
+  color: var(--accent-text);
+  border-color: var(--accent-bg);
+}
+button:where([type="submit"]:hover:not(:disabled)),
+button.add-button:hover:not(:disabled) {
+  background: var(--accent-bg-hover);
+  color: var(--accent-text);
+  border-color: var(--accent-bg-hover);
 }
 button:disabled {
-  opacity: 0.5;
-  cursor: default;
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 button.link {
   background: none;
   color: var(--accent);
+  border: none;
   padding: 0;
+  font-weight: inherit;
 }
+button.link:hover:not(:disabled) {
+  text-decoration: underline;
+}
+/* Icon buttons (components/Icon.tsx): a 28 px target, the desktop default size, around a 16 px icon.
+   The name is in aria-label and the tooltip; the tone only changes the hover color. */
 button.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
   background: none;
   color: var(--muted);
-  padding: 0.25rem;
+  border: none;
   line-height: 0;
-  border-radius: 6px;
+  border-radius: 7px;
+  vertical-align: middle;
 }
+button.icon-button:disabled {
+  opacity: 0.45;
+}
+button.icon-button.tone-accent:hover:not(:disabled),
+button.icon-button[aria-pressed="true"] {
+  color: var(--teal);
+  background: rgb(59 189 205 / 12%);
+}
+button.icon-button.tone-quiet:hover:not(:disabled) {
+  color: var(--text-strong);
+  background: var(--panel-2);
+}
+button.icon-button.tone-danger:hover:not(:disabled),
 button.icon-button.trash:hover:not(:disabled) {
   color: var(--danger);
   background: var(--danger-bg);
+}
+button.icon-button.tone-primary {
+  color: var(--accent-text);
+  background: var(--accent-bg);
+}
+button.icon-button.tone-primary:hover:not(:disabled) {
+  background: var(--accent-bg-hover);
+}
+/* On the light header bar the icons take the bar's navy and teal. */
+.topbar button.icon-button {
+  color: var(--header-muted);
+}
+.topbar button.icon-button:hover:not(:disabled) {
+  color: var(--header-link);
+  background: rgb(15 107 120 / 12%);
+}
+.icon-row {
+  gap: 0.15rem;
+}
+/* Answering an open question is the main thing to do on it: its icon stays teal, not muted. */
+.msg button.icon-button.answer {
+  color: var(--teal);
+}
+.nav-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+.sidebar .nav-head {
+  margin: 1.2rem 0.3rem 0.3rem 0.5rem;
+}
+.sidebar .nav-head h4 {
+  margin: 0;
+}
+/* a dismiss button at the end of an error or an alert, in the message's own color */
+.error-box,
+.toast {
+  align-items: center;
+}
+.error-box button.icon-button,
+.toast button.icon-button {
+  margin-left: auto;
+  color: inherit;
+}
+.row-actions {
+  white-space: nowrap;
+}
+.row-actions button.icon-button + button.icon-button {
+  margin-left: 0.15rem;
 }
 button.small,
 .small {
@@ -175,19 +346,85 @@ button.small,
   flex-direction: column;
   height: 100vh;
 }
+/* The light header bar: navy text, nav pills, the current page as a pink pill. */
 .topbar {
   display: flex;
   align-items: center;
-  padding: 0.5rem 1rem;
-  background: var(--panel);
-  border-bottom: 1px solid var(--border);
+  gap: 0.4rem;
+  min-height: 52px;
+  padding: 0 1rem 0 0;
+  background: var(--header-bg);
+  color: var(--header-text);
+  border-bottom: 1px solid rgb(0 0 0 / 8%);
 }
+/* The AiChat logo: a pink square flush with the left edge, the full height of the bar. */
+.logo-block {
+  flex: none;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  min-height: 52px;
+  margin-right: 0.8rem;
+  background: #e0185a; /* the logo's own pink (--accent-bg), so the square and the mark are one block */
+}
+.logo-block img {
+  display: block;
+  width: 36px;
+  height: 36px;
+}
+/* The product name: bold navy, tight spacing. */
 .brand {
-  font-weight: 600;
-  color: var(--text);
+  font-weight: 700;
+  font-size: 1.45em;
+  letter-spacing: -0.4px;
+  white-space: nowrap;
+  color: var(--header-text);
+}
+.brand:hover {
+  text-decoration: none;
 }
 .topbar-link {
-  margin-right: 1rem;
+  padding: 0.35rem 0.8rem;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  font-size: 0.9em;
+  font-weight: 600;
+  color: var(--header-muted);
+  background: rgb(20 33 95 / 6%);
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.topbar-link svg {
+  flex: none;
+}
+/* Narrow windows: the tabs keep their icons and drop the words (still the link's name, and its tooltip). */
+@media (max-width: 1150px) {
+  .topbar-link {
+    padding: 0.4rem 0.55rem;
+  }
+  .topbar-link .topbar-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+.topbar-link:hover {
+  color: var(--header-text);
+  background: rgb(20 33 95 / 12%);
+  text-decoration: none;
+}
+.topbar .muted {
+  color: var(--header-muted);
+}
+.topbar button.link {
+  color: var(--header-link);
 }
 .ns-layout {
   flex: 1;
@@ -199,18 +436,29 @@ button.small,
   grid-template-columns: 1fr auto;
 }
 .sidebar {
-  background: var(--panel);
-  border-right: 1px solid var(--border);
-  padding: 0.8rem;
+  background: var(--panel-low);
+  border-right: 1px solid var(--hairline);
+  padding: 0.9rem 0.7rem;
   overflow-y: auto;
 }
-.ns-id {
+/* The namespace this sidebar belongs to: its title, with the handle under it. */
+.ns-name {
+  margin: 0.7rem 0.5rem 0.9rem;
+  font-size: 1.05em;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+.ns-handle-sub {
   display: block;
-  margin: 0.4rem 0 0.6rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  margin-top: 0.15rem;
+  font-size: 0.78rem;
+  font-weight: 400;
   color: var(--muted);
+}
+.sidebar h4 {
+  margin: 1.2rem 0.5rem 0.3rem;
 }
 .nav {
   list-style: none;
@@ -220,27 +468,45 @@ button.small,
 .nav li a {
   display: flex;
   justify-content: space-between;
+  align-items: center;
   gap: 0.4rem;
-  padding: 0.25rem 0.5rem;
-  border-radius: 5px;
+  padding: 0.3rem 0.5rem;
+  border-radius: 6px;
   color: var(--text);
 }
-.nav li.active a,
 .nav li a:hover {
-  background: var(--panel-2);
+  background: rgb(255 255 255 / 4%);
+  text-decoration: none;
+}
+/* the current room: a pink edge */
+.nav li.active a {
+  background: rgb(255 40 110 / 10%);
+  box-shadow: inset 3px 0 0 var(--pink);
+  color: var(--text-strong);
   text-decoration: none;
 }
 .nav .count {
   color: var(--muted);
   font-size: 0.85em;
+  font-variant-numeric: tabular-nums;
+}
+.lane-dot {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-right: 0.45rem;
+  border-radius: 50%;
+  background: var(--lane, var(--muted));
 }
 .content {
   overflow-y: auto;
   padding: 1rem 1.2rem;
   min-width: 0;
 }
+/* Pages use the full width of the window; running text keeps its own line limit (about 78 characters). */
 .page {
-  max-width: 1200px;
+  max-width: none;
 }
 .card {
   background: var(--panel);
@@ -287,13 +553,17 @@ button.small,
 .table th,
 .table td {
   text-align: left;
-  padding: 0.35rem 0.5rem;
-  border-bottom: 1px solid var(--border);
+  padding: 0.5rem 0.7rem;
+  border-bottom: 1px solid var(--hairline);
   vertical-align: top;
+}
+.table td .lane-dot {
+  vertical-align: 1px;
 }
 .table th {
   font-weight: 600;
   color: var(--muted);
+  background: var(--panel-2);
   font-size: 0.85em;
 }
 .bar-cell {
@@ -330,7 +600,7 @@ button.small,
   opacity: 0.8;
 }
 .tree-mark {
-  font-family: ui-monospace, monospace;
+  font-family: var(--mono);
 }
 
 /* --- badges ------------------------------------------------------------ */
@@ -345,13 +615,13 @@ button.small,
   white-space: nowrap;
 }
 .badge-state-pending {
-  color: #b7791f;
+  color: var(--badge-pending);
 }
 .badge-state-active {
   color: var(--ok);
 }
 .badge-state-parked {
-  color: #3182ce;
+  color: var(--badge-parked);
 }
 .badge-state-done {
   color: var(--muted);
@@ -360,13 +630,13 @@ button.small,
   color: var(--danger);
 }
 .badge-role-admin {
-  color: #d05c1a;
+  color: var(--badge-admin);
 }
 .badge-role-agent {
   color: var(--info);
 }
 .badge-role-human {
-  color: #c02f86;
+  color: var(--badge-human);
 }
 .badge-kind-question {
   color: var(--q);
@@ -378,7 +648,7 @@ button.small,
   color: var(--info);
 }
 .badge-open {
-  color: #b7791f;
+  color: var(--badge-pending);
 }
 .badge-closed {
   color: var(--muted);
@@ -397,7 +667,7 @@ button.small,
   margin: 0.4rem 0;
 }
 .error-code {
-  font-family: ui-monospace, monospace;
+  font-family: var(--mono);
   font-weight: 600;
 }
 .error-message {
@@ -418,7 +688,7 @@ button.small,
   display: flex;
   gap: 0.5rem;
   align-items: baseline;
-  background: var(--danger-bg);
+  background: #3e3237; /* solid: the toast floats over content; --danger-bg blended on --panel */
   color: var(--danger);
   border: 1px solid var(--danger);
   border-radius: 8px;
@@ -454,31 +724,49 @@ button.small,
   min-height: 0;
   overflow-y: auto;
 }
-.chat .composer {
-  border-top: 1px solid var(--border);
+/* Oldest first, like a chat: a short conversation sits at the bottom, against the composer. */
+.chat-scroll.from-bottom {
+  display: flex;
+  flex-direction: column;
 }
+.chat-scroll.from-bottom > .messages {
+  margin-top: auto;
+}
+/* Pinned messages: a short shelf above the transcript, on the raised surface. */
 .pinned {
   max-height: 30vh;
   overflow-y: auto;
-  margin-bottom: 0.5rem;
-  padding: 0.3rem 0.6rem;
-  border: 1px dashed var(--border);
-  border-radius: 8px;
+  margin-bottom: 0.6rem;
+  border-radius: 10px;
+  background: var(--panel);
+  border: 1px solid var(--hairline);
 }
 .pinned h4 {
-  margin: 0.2rem 0;
+  margin: 0;
+  padding: 0.45rem 0.9rem 0.1rem;
 }
+.pinned .messages {
+  margin: 0;
+}
+/* The pin shows when it is set, or when the row is hovered or holds keyboard focus. */
 button.pin {
+  min-width: 24px;
+  min-height: 24px;
   background: none;
   border: none;
   padding: 0 0.2rem;
   cursor: pointer;
-  opacity: 0.25;
+  opacity: 0;
   filter: grayscale(1);
 }
-button.pin:hover {
-  opacity: 0.7;
+.msg:hover button.pin,
+.msg:focus-within button.pin {
+  opacity: 0.55;
 }
+.msg button.pin:hover {
+  opacity: 1;
+}
+.msg button.pin.on,
 .pin.on {
   opacity: 1;
   filter: none;
@@ -504,41 +792,143 @@ button.pin:hover {
 .filters {
   margin-top: 0.5rem;
 }
+/* --- transcript: one row per message, the sender's color in the left lane --- */
 .messages {
   list-style: none;
-  margin: 0.5rem 0;
+  margin: 0;
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
 }
 .msg {
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--info);
-  border-radius: 6px;
-  padding: 0.45rem 0.7rem;
+  position: relative;
+  padding: 0.6rem 0.9rem 0.65rem 1.15rem;
+  border-bottom: 1px solid var(--hairline);
   cursor: default;
 }
-.msg[title] {
-  cursor: pointer;
+.msg::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.45rem;
+  bottom: 0.45rem;
+  width: 4px;
+  border-radius: 2px;
+  background: var(--lane, var(--muted));
 }
+.msg:hover {
+  background: rgb(255 255 255 / 2.5%);
+}
+/* a question stands out a little: raised surface; its meter carries the state */
 .msg-question {
-  border-left-color: var(--q);
+  background: var(--panel);
 }
-.msg-answer {
-  border-left-color: var(--a);
+.msg-question:hover {
+  background: var(--panel-2);
 }
 .msg-head {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.4rem;
-  align-items: center;
-  margin-bottom: 0.2rem;
+  gap: 0.15rem 0.55rem;
+  align-items: baseline;
+  margin-bottom: 0.15rem;
+}
+.msg .sender {
+  color: var(--lane, var(--text-strong));
+  font-weight: 700;
+}
+.role-word,
+.kind-word {
+  font-size: 0.86em;
+  color: var(--muted);
+}
+.role-word.role-human {
+  color: var(--pink-text);
+}
+/* An agent's state as a word: "active" stays quiet, the others carry the status colors. */
+.state-word {
+  font-size: 0.9em;
+  color: var(--muted);
+}
+.state-word.state-pending {
+  color: var(--badge-pending);
+  font-weight: 600;
+}
+.state-word.state-parked {
+  color: var(--badge-parked);
+  font-weight: 600;
+}
+.state-word.state-revoked {
+  color: var(--danger);
+  font-weight: 600;
+}
+/* Thread is on every row, so it shows only where the pointer or keyboard is (always on touch screens). */
+.msg .thread-link {
+  opacity: 0;
+}
+.msg:hover .thread-link,
+.msg:focus-within .thread-link {
+  opacity: 1;
+}
+@media (hover: none) {
+  .msg .thread-link {
+    opacity: 1;
+  }
+}
+.stamp {
+  font-size: 0.86em;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 .msg-text {
+  max-width: 78ch;
+  color: var(--text);
   white-space: pre-wrap;
   word-break: break-word;
+}
+.msg.painted .msg-text,
+.msg.painted .sender {
+  color: inherit;
+}
+.msg-actions {
+  display: flex;
+  gap: 0.8rem;
+  align-items: center;
+  margin-top: 0.4rem;
+}
+/* the answer meter: one slot per answer the question waits for */
+.meter {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 0.45rem;
+  font-size: 0.86em;
+}
+.meter-slots {
+  display: inline-flex;
+  gap: 3px;
+}
+.meter-slots i {
+  width: 22px;
+  height: 6px;
+  border-radius: 3px;
+  background: rgb(255 255 255 / 10%);
+}
+.meter-open .meter-slots i {
+  background: rgb(59 189 205 / 22%);
+}
+.meter-open .meter-slots i.on {
+  background: var(--teal);
+}
+.meter-closed .meter-slots i.on {
+  background: var(--ok);
+}
+.meter-open .meter-text {
+  color: var(--text-strong);
+  font-weight: 600;
+}
+.meter-closed .meter-text {
+  color: var(--muted);
 }
 .refs {
   margin: 0.3rem 0 0;
@@ -551,11 +941,44 @@ button.pin:hover {
   flex-direction: column;
   gap: 0.3rem;
 }
+/* The composer: one framed box, the text area borderless inside it, its options in a row below. */
 .composer {
-  padding: 0.5rem 0;
+  margin-top: 0.7rem;
+  padding: 0.55rem 0.7rem;
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
+  gap: 0.45rem;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.composer:focus-within {
+  border-color: var(--pink);
+}
+.composer textarea {
+  background: transparent;
+  border: none;
+  padding: 0.2rem 0.1rem;
+}
+.composer textarea:focus {
+  outline: none;
+}
+.composer .row {
+  color: var(--muted);
+  font-size: 0.92em;
+}
+/* members of a room, each with its lane color */
+.members {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 0.9rem;
+  margin-top: 0.25rem;
+}
+.member {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text);
 }
 .to-picker {
   position: relative;
@@ -591,7 +1014,7 @@ button.pin:hover {
   border-right: none;
   border-radius: 6px 0 0 6px;
   color: var(--muted);
-  font-family: ui-monospace, monospace;
+  font-family: var(--mono);
   user-select: none;
 }
 .human-name input {
@@ -682,9 +1105,35 @@ body.resizing {
 }
 
 @media (max-width: 900px) {
+  /* minmax(0, 1fr): a wide child (filters, composer) must not widen the page past the screen */
   .ns-layout,
   .ns-layout.no-sidebar {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .app {
+    height: auto;
+    min-height: 100vh;
+  }
+  .topbar {
+    flex-wrap: wrap;
+  }
+  .sidebar {
+    border-right: none;
+    border-bottom: 1px solid var(--hairline);
+  }
+  /* one column: the page scrolls as a whole, so the transcript is not squeezed between sidebar and composer */
+  .channel.chat {
+    height: auto;
+  }
+  .chat-scroll {
+    overflow-y: visible;
+  }
+  .content {
+    overflow-y: visible;
+    padding: 0.8rem;
+  }
+  .filters input:not([type="checkbox"]) {
+    flex: 1 1 100%;
   }
   .event-log.open {
     width: auto !important;
@@ -737,10 +1186,11 @@ body.resizing {
 .toggle button {
   background: var(--panel);
   color: inherit;
+  border: none;
   border-radius: 0;
 }
 .toggle button.on {
-  background: var(--accent);
+  background: var(--accent-bg);
   color: var(--accent-text);
 }
 .messages .replies {
@@ -798,13 +1248,13 @@ button.secondary {
   margin-bottom: 0.6rem;
 }
 button.add-button {
-  font-size: 1.2em;
-  line-height: 1;
-  padding: 0.3rem 0.7rem;
+  padding: 0.45rem 1rem;
 }
 button.handle-toggle {
   background: none;
   color: var(--text);
+  border: none;
+  font-weight: inherit;
   padding: 0.1rem 0.3rem;
   border-radius: 4px;
   display: flex;
@@ -856,6 +1306,8 @@ button.tag-remove,
 button.tag-add {
   background: none;
   color: var(--muted);
+  border: none;
+  font-weight: inherit;
   padding: 0 0.3rem;
   line-height: 1.2;
   border-radius: 4px;
@@ -1009,12 +1461,19 @@ button.icon-button.copy.done {
 .topbar .brand {
   margin-right: 1.2rem;
 }
-.topbar-link.active {
-  font-weight: 600;
-  color: var(--text);
+.topbar-link.active,
+.topbar-link.active:hover {
+  color: var(--accent-text);
+  background: var(--accent-bg);
+}
+/* the count on the pink pill of the current page: inverted, #e0185a on white is 4.72:1 */
+.topbar-link.active .count-badge {
+  background: #fff;
+  color: var(--accent-bg);
 }
 .topbar strong {
   margin-right: 0.8rem;
+  color: var(--header-text);
 }
 .count-badge {
   display: inline-block;
@@ -1022,7 +1481,7 @@ button.icon-button.copy.done {
   margin-left: 0.3rem;
   padding: 0 0.35rem;
   border-radius: 999px;
-  background: var(--danger);
+  background: var(--count-bg);
   color: #fff;
   font-size: 0.78em;
   font-weight: 600;
@@ -1089,7 +1548,7 @@ button.icon-button.copy.done {
   padding: 0.2rem 0;
 }
 .badge-state-open {
-  color: #b7791f;
+  color: var(--badge-pending);
 }
 .badge-state-accepted {
   color: var(--ok);
@@ -1135,8 +1594,8 @@ button.outline {
   padding: 0.2rem 0.7rem;
 }
 button.outline:hover:not(:disabled) {
-  background: var(--accent);
-  color: var(--accent-text);
+  background: rgb(59 189 205 / 10%);
+  color: var(--accent);
 }
 button.outline.danger {
   color: var(--danger);
@@ -1170,9 +1629,323 @@ h2.section-gap {
   margin-top: 2rem; /* a second section on a page: clear space above, like the first one has */
 }
 
+/* --- page frame: title with its main action, a filter under it ---------- */
+.page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.8rem;
+}
+.page-head h2 {
+  margin: 0;
+}
+.page-filter {
+  width: 100%;
+  max-width: 32rem;
+  margin-bottom: 0.9rem;
+}
+.empty {
+  padding: 1.4rem;
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+  color: var(--muted);
+  text-align: center;
+}
+.intro p {
+  max-width: 78ch;
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* --- namespaces: rows like the transcript; the lane says whether agents are at work --- */
+.ns-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--hairline);
+}
+.ns-item {
+  position: relative;
+  display: flex;
+  gap: 1.2rem;
+  justify-content: space-between;
+  padding: 0.85rem 0.9rem 0.85rem 1.15rem;
+  border-bottom: 1px solid var(--hairline);
+}
+.ns-item::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.6rem;
+  bottom: 0.6rem;
+  width: 4px;
+  border-radius: 2px;
+  background: var(--border);
+}
+.ns-item.ns-live::before {
+  background: var(--ok);
+}
+.ns-item.ns-shared::before {
+  background: var(--shared);
+}
+.ns-item:hover {
+  background: rgb(255 255 255 / 2.5%);
+}
+.ns-item-main {
+  min-width: 0;
+  flex: 1;
+}
+.ns-item-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.8rem;
+}
+.ns-item-title {
+  font-size: 1.12em;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+.ns-item-title:hover {
+  color: var(--teal);
+}
+.ns-item-desc {
+  margin: 0.2rem 0 0;
+  max-width: 78ch;
+  color: var(--text);
+}
+.ns-item-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 1.2rem;
+  margin-top: 0.45rem;
+  font-size: 0.9em;
+  color: var(--muted);
+}
+.ns-item-facts .meter {
+  margin: 0;
+  font-size: 1em;
+}
+/* agents at work are good news: green slots, not the teal of a waiting question */
+.ns-item .meter-open .meter-slots i {
+  background: rgb(92 184 92 / 20%);
+}
+.ns-item .meter-open .meter-slots i.on {
+  background: var(--ok);
+}
+.ns-item .meter-open .meter-text {
+  color: var(--text);
+  font-weight: 600;
+}
+.ns-item-tags,
+.ns-item-details {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 1rem;
+  margin-top: 0.5rem;
+}
+.ns-item-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.4rem;
+  flex: none;
+}
+.ns-item-side button.handle-toggle {
+  width: auto;
+  color: var(--muted);
+}
+/* copy and delete show where the pointer or keyboard is (always on touch screens) */
+.ns-item .row-actions {
+  opacity: 0;
+}
+.ns-item:hover .row-actions,
+.ns-item:focus-within .row-actions {
+  opacity: 1;
+}
+@media (hover: none) {
+  .ns-item .row-actions {
+    opacity: 1;
+  }
+}
+@media (max-width: 600px) {
+  .ns-item {
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+  .ns-item-side {
+    flex-direction: row;
+    align-items: center;
+  }
+}
+
+/* --- people ------------------------------------------------------------ */
+.add-person h3 {
+  margin: 0 0 0.6rem;
+  font-size: 1em;
+}
+.field-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.7rem 1rem;
+}
+label.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  flex: 1 1 10rem;
+  font-size: 0.9em;
+  font-weight: 600;
+  color: var(--muted);
+}
+label.field input {
+  font-weight: 400;
+  color: var(--text);
+}
+.person-name {
+  color: var(--text-strong);
+}
+.you-word {
+  margin-left: 0.5rem;
+  font-size: 0.86em;
+  color: var(--pink-text);
+}
+/* your own row: the pink edge */
+.table tr.you-row td:first-child {
+  box-shadow: inset 3px 0 0 var(--pink);
+}
+.table tr.you-row td {
+  background: rgb(255 40 110 / 6%);
+}
+.row-actions button.small {
+  padding: 0.25rem 0.7rem;
+}
+.row-actions button.save {
+  background: var(--accent-bg);
+  border-color: var(--accent-bg);
+  color: var(--accent-text);
+}
+
+/* --- who: a person icon or the agent's provider icon, in the identity's lane color, then its name --- */
+.who {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+  max-width: 100%;
+  vertical-align: bottom;
+}
+.who-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--lane, var(--muted));
+}
+.who-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+h2 .who-icon svg {
+  width: 20px;
+  height: 20px;
+}
+.msg .sender {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
 /* A file whose content is gone (deleted, or its TTL ran out). */
 .file-gone {
   color: var(--danger, #b42318);
   font-size: 0.85em;
   letter-spacing: 0.02em;
+}
+
+/* --- attachments: file rows in the namespaces style; the lane says what happens to the file --- */
+.intro-line {
+  max-width: 78ch;
+  margin: -0.2rem 0 0.9rem;
+}
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.6rem 1rem;
+  margin-bottom: 0.9rem;
+}
+.filter-bar .page-filter {
+  flex: 1 1 18rem;
+  margin-bottom: 0;
+}
+label.field.inline {
+  flex: none;
+}
+.file-item.file-is-kept::before {
+  background: var(--border);
+}
+.file-item.file-is-expiring::before {
+  background: var(--badge-pending);
+}
+.file-item.file-is-gone::before {
+  background: var(--danger);
+  opacity: 0.6;
+}
+.file-item.file-is-gone .ns-item-title,
+.file-item.file-is-gone .file-icon {
+  color: var(--muted);
+}
+.file-icon {
+  display: inline-flex;
+  align-self: center;
+  color: var(--muted);
+}
+.ns-item-head:has(.file-icon) {
+  align-items: center;
+  gap: 0.2rem 0.5rem;
+}
+/* the file name downloads the file: a title that behaves like a link */
+button.file-name {
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: 1.12em;
+  font-weight: 700;
+  text-align: left;
+  color: var(--text-strong);
+  cursor: pointer;
+  word-break: break-all;
+}
+button.file-name:hover {
+  color: var(--teal);
+  background: none;
+}
+s.file-name {
+  font-size: 1.12em;
+  font-weight: 700;
+  word-break: break-all;
+}
+.ns-item-facts button.link {
+  font-size: 1em;
+}
+.file-life {
+  display: block;
+  margin-top: 0.35rem;
+  font-size: 0.9em;
+}
+.file-life.expiring {
+  color: var(--badge-pending);
+}
+.file-life.gone {
+  color: var(--danger);
 }

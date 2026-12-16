@@ -10,6 +10,7 @@ import {
 } from "../api/client";
 import { ErrorBox } from "../components/ErrorBox";
 import { NewSecret } from "../components/NewSecret";
+import { IconButton } from "../components/Icon";
 import { TrashButton } from "../components/TrashButton";
 import { useAsync } from "../lib/useAsync";
 
@@ -56,30 +57,36 @@ function AddPerson({ onCreated, onError }: { onCreated: (r: CreatePersonResponse
     });
   };
   return (
-    <form className="card row wrap" onSubmit={submit}>
-      <label>
-        name{" "}
-        <input value={name} pattern={PERSON_NAME_PATTERN} title={NAME_HELP} onChange={(e) => setName(e.target.value)} />
-      </label>
-      <label>
-        display name{" "}
-        <input value={displayName} placeholder="Antonio Rossi" onChange={(e) => setDisplayName(e.target.value)} />
-      </label>
-      <label>
-        email <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-      </label>
-      <label>
-        first key name{" "}
-        <input
-          value={keyName}
-          pattern={KEY_NAME_PATTERN}
-          title={KEY_HELP}
-          onChange={(e) => setKeyName(e.target.value)}
-        />
-      </label>
-      <button type="submit" disabled={busy || !name.trim()}>
-        Add person
-      </button>
+    <form className="card add-person" onSubmit={submit}>
+      <h3>Add a person</h3>
+      <div className="field-row">
+        <label className="field">
+          <span>Name</span>
+          <input
+            value={name}
+            required
+            pattern={PERSON_NAME_PATTERN}
+            title={NAME_HELP}
+            placeholder="antonio"
+            onChange={(e) => setName(e.target.value)}
+          />
+        </label>
+        <label className="field">
+          <span>Display name</span>
+          <input value={displayName} placeholder="Antonio Rossi" onChange={(e) => setDisplayName(e.target.value)} />
+        </label>
+        <label className="field">
+          <span>Email</span>
+          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+        </label>
+        <label className="field">
+          <span>First key name</span>
+          <input value={keyName} pattern={KEY_NAME_PATTERN} title={KEY_HELP} onChange={(e) => setKeyName(e.target.value)} />
+        </label>
+        <button type="submit" disabled={busy || !name.trim()}>
+          Add person
+        </button>
+      </div>
     </form>
   );
 }
@@ -115,10 +122,17 @@ function RoleCell({ person: p, role, me, onChanged, onError }: Omit<RowProps, "o
       await opsApi.setRoles(p.name, { [role]: !p[role] });
       onChanged();
     });
-  if (!me.main) return <td>{p[role] && <span className="muted">{role}</span>}</td>;
+  if (!me.main) return <td>{p[role] && <span className="role-word">{role}</span>}</td>;
   return (
     <td>
-      <input type="checkbox" checked={!!p[role]} disabled={busy} onChange={toggle} title={ROLE_HELP[role]} />
+      <input
+        type="checkbox"
+        checked={!!p[role]}
+        disabled={busy}
+        onChange={toggle}
+        title={ROLE_HELP[role]}
+        aria-label={`${role} for ${p.name}`}
+      />
     </td>
   );
 }
@@ -156,17 +170,21 @@ function PersonRow({ person: p, me, onChanged, onKey, onError }: RowProps) {
       onChanged();
     });
   return (
-    <tr>
+    <tr className={self ? "you-row" : undefined}>
       <td>
-        {p.name}
-        {self && <span className="muted"> (you)</span>}
-      </td>
-      <td>
-        {editing ? <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} /> : p.display_name}
+        <strong className="person-name">{p.name}</strong>
+        {self && <span className="you-word">you</span>}
       </td>
       <td>
         {editing ? (
-          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+          <input aria-label="Display name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
+        ) : (
+          p.display_name
+        )}
+      </td>
+      <td>
+        {editing ? (
+          <input aria-label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
         ) : (
           p.email && <a href={`mailto:${p.email}`}>{p.email}</a>
         )}
@@ -178,41 +196,29 @@ function PersonRow({ person: p, me, onChanged, onKey, onError }: RowProps) {
         <td className="row-actions">
           {editing ? (
             <>
-              <button type="button" className="small" disabled={busy} onClick={save}>
-                save
-              </button>{" "}
-              <button type="button" className="secondary small" onClick={() => setEditing(false)}>
-                cancel
-              </button>
+              <IconButton icon="check" label={`Save ${p.name}`} tone="primary" disabled={busy} onClick={save} />
+              <IconButton icon="close" label="Cancel editing" onClick={() => setEditing(false)} />
             </>
           ) : (
-            <button
-              type="button"
-              className="outline small"
+            <IconButton
+              icon="edit"
+              label={`Edit ${p.name}`}
+              tone="accent"
               onClick={() => {
                 setDisplayName(p.display_name ?? "");
                 setEmail(p.email ?? "");
                 setEditing(true);
               }}
-            >
-              edit
-            </button>
-          )}{" "}
-          <button
-            type="button"
-            className="outline small"
+            />
+          )}
+          <IconButton
+            icon="key"
+            label={self ? "Reset your key: replace all your keys with one new key" : `Reset the key of ${p.name}, who lost their keys`}
+            tone="accent"
             disabled={busy}
             onClick={reset}
-            title={self ? "replace all your keys with one new key" : "for a person who lost their keys"}
-          >
-            reset key
-          </button>
-          {!self && (
-            <>
-              {" "}
-              <TrashButton label={`Remove ${p.name}`} disabled={busy} onClick={remove} />
-            </>
-          )}
+          />
+          {!self && <TrashButton label={`Remove ${p.name}`} disabled={busy} onClick={remove} />}
         </td>
       )}
     </tr>
@@ -261,7 +267,9 @@ export function PeoplePage({
   return (
     <div className="page">
       <h2>People</h2>
-      <Intro me={me} />
+      <div className="intro">
+        <Intro me={me} />
+      </div>
       {created ? (
         <NewSecret
           title={
@@ -290,13 +298,17 @@ export function PeoplePage({
       <table className="table">
         <thead>
           <tr>
-            <th>name</th>
-            <th>display name</th>
-            <th>email</th>
-            {manages && <th>namespaces</th>}
-            <th title={ROLE_HELP.admin}>admin</th>
-            <th title={ROLE_HELP.audit}>audit</th>
-            {manages && <th></th>}
+            <th>Name</th>
+            <th>Display name</th>
+            <th>Email</th>
+            {manages && <th>Namespaces</th>}
+            <th title={ROLE_HELP.admin}>Admin</th>
+            <th title={ROLE_HELP.audit}>Audit</th>
+            {manages && (
+              <th>
+                <span className="visually-hidden">Actions</span>
+              </th>
+            )}
           </tr>
         </thead>
         <tbody>
@@ -306,7 +318,7 @@ export function PeoplePage({
           {list.data && list.data.length === 0 && (
             <tr>
               <td colSpan={columns} className="muted">
-                nobody yet
+                {manages ? "No people yet. Add the first person above." : "No people yet."}
               </td>
             </tr>
           )}

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { getOperatorKey, opsApi, setOperatorKey, setUnauthorizedHandler, type OperatorWhoAmI } from "./api/client";
 import { ErrorBox } from "./components/ErrorBox";
 import { EventLog } from "./components/EventLog";
+import { Icon, IconButton, type IconName } from "./components/Icon";
 import { Toasts } from "./components/Toasts";
 import { LiveProvider, useLive } from "./lib/live";
 import { clearHumanTokens, getHumanName, setHumanName } from "./lib/human";
@@ -24,18 +25,13 @@ function MainKeyApp({ me, onLogout }: { me: OperatorWhoAmI; onLogout: () => void
   return (
     <div className="app">
       <header className="topbar">
-        <span className="brand">aichat operator</span>
-        <TopLink route={people} current={route.page === "audit" ? route : people}>
-          People
-        </TopLink>
-        <TopLink route={{ page: "audit" }} current={route}>
-          Audit
-        </TopLink>
+        <AppLogo />
+        <span className="brand">AiChat</span>
+        <TopLink route={people} current={route.page === "audit" ? route : people} icon="people" label="People" />
+        <TopLink route={{ page: "audit" }} current={route} icon="audit" label="Audit" />
         <span className="grow" />
         <span className="muted">main key</span>
-        <button className="link" onClick={onLogout}>
-          sign out
-        </button>
+        <IconButton icon="signOut" label="Sign out" onClick={onLogout} />
       </header>
       <div className="ns-layout no-sidebar">
         <main className="content">{route.page === "audit" ? <AuditPage hub /> : <PeoplePage me={me} />}</main>
@@ -44,11 +40,28 @@ function MainKeyApp({ me, onLogout }: { me: OperatorWhoAmI; onLogout: () => void
   );
 }
 
-function TopLink({ route, current, children }: { route: Route; current: Route; children: React.ReactNode }) {
-  const active = route.page === current.page;
+/** The AiChat logo block at the left of the header bar; it links home. */
+function AppLogo() {
   return (
-    <a href={href(route)} className={active ? "topbar-link active" : "topbar-link"}>
-      {children}
+    <a className="logo-block" href="#/" aria-label="AiChat home">
+      <img src="/aichat-logo.svg" alt="" width={36} height={36} />
+    </a>
+  );
+}
+
+/** A page tab of the header bar: icon and word; narrow windows show the icon alone, with the word as its name. */
+function TopLink(props: { route: Route; current: Route; icon: IconName; label: string; children?: React.ReactNode }) {
+  const active = props.route.page === props.current.page;
+  return (
+    <a
+      href={href(props.route)}
+      className={active ? "topbar-link active" : "topbar-link"}
+      aria-current={active ? "page" : undefined}
+      title={props.label}
+    >
+      <Icon name={props.icon} />
+      <span className="topbar-label">{props.label}</span>
+      {props.children}
     </a>
   );
 }
@@ -89,40 +102,26 @@ function PersonApp(props: {
   return (
     <div className="app">
       <header className="topbar">
+        <AppLogo />
         <a href="#/" className="brand">
-          aichat
+          AiChat
         </a>
-        <TopLink route={{ page: "namespaces" }} current={route}>
-          Namespaces
-        </TopLink>
-        <TopLink route={{ page: "shared" }} current={route}>
-          Shared rooms
-        </TopLink>
-        <TopLink route={{ page: "invitations" }} current={route}>
-          Invitations
+        <TopLink route={{ page: "namespaces" }} current={route} icon="namespaces" label="Namespaces" />
+        <TopLink route={{ page: "shared" }} current={route} icon="sharedRooms" label="Shared rooms" />
+        <TopLink route={{ page: "invitations" }} current={route} icon="invitations" label="Invitations">
           {open > 0 && (
             <span className="count-badge" title={`${open} open invitation${open === 1 ? "" : "s"}`}>
               {open}
             </span>
           )}
         </TopLink>
-        <TopLink route={{ page: "attachments" }} current={route}>
-          Attachments
-        </TopLink>
-        <TopLink route={{ page: "people" }} current={route}>
-          People
-        </TopLink>
-        <TopLink route={{ page: "audit" }} current={route}>
-          Audit
-        </TopLink>
-        <TopLink route={{ page: "keys" }} current={route}>
-          My keys
-        </TopLink>
+        <TopLink route={{ page: "attachments" }} current={route} icon="attachments" label="Attachments" />
+        <TopLink route={{ page: "people" }} current={route} icon="people" label="People" />
+        <TopLink route={{ page: "audit" }} current={route} icon="audit" label="Audit" />
+        <TopLink route={{ page: "keys" }} current={route} icon="key" label="My keys" />
         <span className="grow" />
         <strong title="you are signed in as this person">{props.person}</strong>
-        <button className="link" onClick={props.onLogout}>
-          sign out
-        </button>
+        <IconButton icon="signOut" label="Sign out" onClick={props.onLogout} />
       </header>
       <Toasts />
       {inNamespace ? (

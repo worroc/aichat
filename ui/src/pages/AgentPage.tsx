@@ -13,6 +13,8 @@ import { Badge } from "../components/Badge";
 import { ErrorBox } from "../components/ErrorBox";
 import { MessageItem } from "../components/MessageItem";
 import { Reinstate } from "../components/Reinstate";
+import { SortToggle } from "../components/SortToggle";
+import { Who } from "../components/Who";
 import { ThreadView } from "../components/ThreadView";
 import { href, navigate } from "../lib/router";
 import { fullTime, relativeTime } from "../lib/time";
@@ -151,7 +153,7 @@ function AgentLink({ ns, name }: { ns: string; name: string }) {
       href={href({ page: "agent", ns, name })}
       onClick={(e) => e.stopPropagation()}
     >
-      {name}
+      <Who name={name} />
     </a>
   );
 }
@@ -359,12 +361,7 @@ function MessageFilters(props: {
         value={props.text}
         onChange={(e) => props.setText(e.target.value)}
       />
-      <button
-        className="link"
-        onClick={() => props.setNewestFirst(!props.newestFirst)}
-      >
-        {props.newestFirst ? "newest first ↓" : "oldest first ↑"}
-      </button>
+      <SortToggle newestFirst={props.newestFirst} onChange={props.setNewestFirst} />
       <span className="muted small">
         {props.shown} of {props.total}
       </span>
@@ -459,7 +456,9 @@ export function AgentPage({
           >
             &larr; agents
           </a>
-          <h2>{name}</h2>
+          <h2>
+            <Who name={name} role={agent?.role} provider={agent?.provider} />
+          </h2>
         </header>
         {agent ? (
           <>

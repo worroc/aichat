@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { opsApi, type AttachmentOut } from "../api/client";
 import { ErrorBox } from "../components/ErrorBox";
+import { Icon, IconButton } from "../components/Icon";
 import { TrashButton } from "../components/TrashButton";
-import { fileGone, goneText, saveFile } from "../lib/files";
+import { displayName, Who } from "../components/Who";
+import { fileGone, saveFile } from "../lib/files";
 import { href } from "../lib/router";
 import { fullTime, relativeTime, untilTime } from "../lib/time";
 import { useAsync } from "../lib/useAsync";
@@ -14,94 +16,123 @@ function size(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-/** Live, "TTL 5min, deleted in 3m", "DELETED" or "TTL: 5min. deleted". */
-function State({ a, now }: { a: AttachmentOut; now: number }) {
+/** "#perf", or "bench-runner ↔ dana" for a DM (humans without their prefix). */
+function chatLabel(a: AttachmentOut): string {
+  if (a.channel_kind !== "dm") return a.channel;
+  return a.channel
+    .split(/\s*<->\s*|\|/)
+    .map((n) => displayName(n.trim()))
+    .join(" ↔ ");
+}
+
+type Life = "kept" | "expiring" | "gone";
+
+/** kept (no time limit), expiring (a TTL runs), or gone (deleted, or its time ran out). */
+function lifeOf(a: AttachmentOut, now: number): Life {
+  if (fileGone(a, now)) return "gone";
+  return a.ttl_minutes && a.expires_at ? "expiring" : "kept";
+}
+
+/** The file's state in words: when it goes, or why it is gone. */
+function LifeText({ a, now }: { a: AttachmentOut; now: number }) {
   const gone = fileGone(a, now);
+  if (gone === "ttl") {
+    const text = a.ttl_minutes ? `Expired: its ${a.ttl_minutes} min time limit ran out` : "Expired after 2 years";
+    return <span className="file-life gone" title={a.expires_at ? fullTime(a.expires_at) : undefined}>{text}</span>;
+  }
   if (gone) {
-    const when = a.deleted_at ?? a.expires_at;
-    const by = gone === "user" && a.deleted_by ? ` by ${a.deleted_by}` : "";
+    const by = a.deleted_by ? ` by ${displayName(a.deleted_by)}` : "";
+    const when = a.deleted_at ? `, ${relativeTime(a.deleted_at, now)}` : "";
     return (
-      <strong className="file-gone" title={when ? `${fullTime(when)}${by}` : undefined}>
-        {goneText(gone, a.ttl_minutes)}
-      </strong>
+      <span className="file-life gone" title={a.deleted_at ? fullTime(a.deleted_at) : undefined}>
+        Deleted{by}
+        {when}
+      </span>
     );
   }
   if (a.ttl_minutes && a.expires_at) {
     return (
-      <span title={fullTime(a.expires_at)}>
-        TTL {a.ttl_minutes}min, deleted {untilTime(a.expires_at, now)}
+      <span className="file-life expiring" title={fullTime(a.expires_at)}>
+        Deleted {untilTime(a.expires_at, now)} ({a.ttl_minutes} min time limit)
       </span>
     );
   }
-  return (
-    <span className="muted" title={a.expires_at ? `kept until ${fullTime(a.expires_at)} (2 years max)` : undefined}>
-      kept
-    </span>
-  );
+  return null; // kept: the quiet default says nothing
 }
 
-function Row({ a, now, onSearch, onDelete, onError }: {
+function FileRow({ a, now, onSearch, onDelete, onError }: {
   a: AttachmentOut;
   now: number;
   onSearch: (q: string) => void;
   onDelete: (a: AttachmentOut) => void;
   onError: (e: unknown) => void;
 }) {
-  const gone = fileGone(a, now);
+  const life = lifeOf(a, now);
+  const gone = life === "gone";
   const ns = a.handle || a.ns_id;
+  const download = () => saveFile(a.ns_id, a.message_id, a.id, a.name).catch(onError);
+  const others = a.copies - 1;
   return (
-    <tr className={gone ? "muted" : undefined}>
-      <td title={`sha256 ${a.sha256}`}>
-        {gone ? (
-          <s>{a.name}</s>
-        ) : (
-          <button type="button" className="link" onClick={() => saveFile(a.ns_id, a.message_id, a.id, a.name).catch(onError)}>
-            {a.name}
-          </button>
-        )}
-      </td>
-      <td>{size(a.size)}</td>
-      <td>
-        <a href={href({ page: "ns", ns, section: "agents" })}>{ns}</a>
-      </td>
-      <td>
-        {a.channel_kind === "dm" ? "1:1 " : ""}
-        {a.channel}
-      </td>
-      <td>{a.uploader}</td>
-      <td title={fullTime(a.created_at)}>{relativeTime(a.created_at, now)}</td>
-      <td>
-        <State a={a} now={now} />
-      </td>
-      <td>
-        <button type="button" className="link" title="show every copy (same sha256)" onClick={() => onSearch(a.sha256)}>
-          {a.copies}
-        </button>
-      </td>
-      <td>{a.can_delete && !gone && <TrashButton label={`delete ${a.name}`} onClick={() => onDelete(a)} />}</td>
-    </tr>
+    <li className={`ns-item file-item file-is-${life}`}>
+      <div className="ns-item-main">
+        <div className="ns-item-head">
+          <span className="file-icon" aria-hidden="true">
+            <Icon name="file" />
+          </span>
+          {gone ? (
+            <s className="ns-item-title file-name">{a.name}</s>
+          ) : (
+            <button type="button" className="ns-item-title file-name" title={`Download ${a.name}`} onClick={download}>
+              {a.name}
+            </button>
+          )}
+        </div>
+        <div className="ns-item-facts">
+          <span>{size(a.size)}</span>
+          <span>
+            sent by <Who name={a.uploader} />
+          </span>
+          <span>
+            in <a href={href({ page: "ns", ns, section: "agents" })}>{ns}</a>, {chatLabel(a)}
+          </span>
+          <span title={fullTime(a.created_at)}>{relativeTime(a.created_at, now)}</span>
+          {others > 0 && (
+            <button type="button" className="link" title="Show every file with the same content (sha256)" onClick={() => onSearch(a.sha256)}>
+              {others === 1 ? "1 more copy" : `${others} more copies`}
+            </button>
+          )}
+        </div>
+        <LifeText a={a} now={now} />
+      </div>
+      <div className="ns-item-side">
+        <code className="muted small" title={`sha256 ${a.sha256}`}>
+          {a.sha256.slice(0, 10)}
+        </code>
+        <span className="row-actions">
+          {!gone && <IconButton icon="download" label={`Download ${a.name}`} tone="accent" onClick={download} />}
+          {a.can_delete && !gone && <TrashButton label={`Delete ${a.name}`} onClick={() => onDelete(a)} />}
+        </span>
+      </div>
+    </li>
   );
 }
 
-type SortKey = "name" | "size" | "namespace" | "chat" | "sender" | "sent";
+/** Ways to sort, each a key and a direction, as the "Sort by" menu lists them. */
+const SORTS = {
+  newest: { label: "Newest first", value: (a: AttachmentOut) => a.created_at, desc: true },
+  oldest: { label: "Oldest first", value: (a: AttachmentOut) => a.created_at, desc: false },
+  largest: { label: "Largest first", value: (a: AttachmentOut) => a.size, desc: true },
+  name: { label: "Name", value: (a: AttachmentOut) => a.name.toLowerCase(), desc: false },
+  sender: { label: "Sender", value: (a: AttachmentOut) => displayName(a.uploader).toLowerCase(), desc: false },
+  namespace: { label: "Namespace", value: (a: AttachmentOut) => (a.handle || a.ns_id).toLowerCase(), desc: false },
+  chat: { label: "Chat", value: (a: AttachmentOut) => a.channel.toLowerCase(), desc: false },
+} as const;
 
-const SORT_VALUE: Record<SortKey, (a: AttachmentOut) => string | number> = {
-  name: (a) => a.name.toLowerCase(),
-  size: (a) => a.size,
-  namespace: (a) => (a.handle || a.ns_id).toLowerCase(),
-  chat: (a) => a.channel.toLowerCase(),
-  sender: (a) => a.uploader.toLowerCase(),
-  sent: (a) => a.created_at, // ISO times sort as text
-};
+type SortKey = keyof typeof SORTS;
 
-interface Sort {
-  key: SortKey;
-  desc: boolean;
-}
-
-function sortRows(rows: AttachmentOut[], sort: Sort): AttachmentOut[] {
-  const value = SORT_VALUE[sort.key];
-  const sign = sort.desc ? -1 : 1;
+function sortRows(rows: AttachmentOut[], key: SortKey): AttachmentOut[] {
+  const { value, desc } = SORTS[key];
+  const sign = desc ? -1 : 1;
   return [...rows].sort((x, y) => {
     const [a, b] = [value(x), value(y)];
     if (a !== b) return a < b ? -sign : sign;
@@ -109,45 +140,29 @@ function sortRows(rows: AttachmentOut[], sort: Sort): AttachmentOut[] {
   });
 }
 
-/** A column header that sorts the table; a second click turns the order around. */
-function SortTh({ label, k, sort, onSort }: { label: string; k: SortKey; sort: Sort; onSort: (s: Sort) => void }) {
-  const active = sort.key === k;
-  // Text columns start A-Z; size and date start with the biggest and newest.
-  const firstDesc = k === "size" || k === "sent";
-  const next = () => onSort({ key: k, desc: active ? !sort.desc : firstDesc });
-  return (
-    <th aria-sort={active ? (sort.desc ? "descending" : "ascending") : undefined}>
-      <button type="button" className="link" onClick={next} title={`sort by ${label}`}>
-        {label}
-        {active ? (sort.desc ? " ↓" : " ↑") : ""}
-      </button>
-    </th>
-  );
-}
-
 /** A room or DM, told apart from one with the same name in another namespace. */
 function chatKey(a: AttachmentOut): string {
   return `${a.ns_id}|${a.channel}`;
 }
 
-function Filters({ rows, ns, chat, onNs, onChat }: {
+function Filters({ rows, ns, chat, sort, onNs, onChat, onSort }: {
   rows: AttachmentOut[];
   ns: string;
   chat: string;
+  sort: SortKey;
   onNs: (ns: string) => void;
   onChat: (chat: string) => void;
+  onSort: (sort: SortKey) => void;
 }) {
   const namespaces = new Map(rows.map((a) => [a.ns_id, a.handle || a.ns_id]));
-  const chats = new Map(
-    rows.filter((a) => !ns || a.ns_id === ns).map((a) => [chatKey(a), `${a.channel_kind === "dm" ? "1:1 " : ""}${a.channel}`]),
-  );
+  const chats = new Map(rows.filter((a) => !ns || a.ns_id === ns).map((a) => [chatKey(a), chatLabel(a)]));
   const byLabel = (m: Map<string, string>) => [...m.entries()].sort((x, y) => x[1].localeCompare(y[1]));
   return (
     <>
-      <label>
-        namespace{" "}
+      <label className="field inline">
+        <span>Namespace</span>
         <select value={ns} onChange={(e) => onNs(e.target.value)}>
-          <option value="">all</option>
+          <option value="">All</option>
           {byLabel(namespaces).map(([id, label]) => (
             <option key={id} value={id}>
               {label}
@@ -155,13 +170,23 @@ function Filters({ rows, ns, chat, onNs, onChat }: {
           ))}
         </select>
       </label>
-      <label>
-        chat{" "}
+      <label className="field inline">
+        <span>Chat</span>
         <select value={chat} onChange={(e) => onChat(e.target.value)}>
-          <option value="">all</option>
+          <option value="">All</option>
           {byLabel(chats).map(([key, label]) => (
             <option key={key} value={key}>
               {label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="field inline">
+        <span>Sort by</span>
+        <select value={sort} onChange={(e) => onSort(e.target.value as SortKey)}>
+          {(Object.keys(SORTS) as SortKey[]).map((k) => (
+            <option key={k} value={k}>
+              {SORTS[k].label}
             </option>
           ))}
         </select>
@@ -178,7 +203,7 @@ export function AttachmentsPage({ version }: { version: number }) {
   const [q, setQ] = useState("");
   const [ns, setNs] = useState("");
   const [chat, setChat] = useState("");
-  const [sort, setSort] = useState<Sort>({ key: "sent", desc: true });
+  const [sort, setSort] = useState<SortKey>("newest");
   const [actionError, setActionError] = useState<unknown>(null);
   useEffect(() => {
     const id = window.setTimeout(() => setQ(input.trim()), 300);
@@ -195,7 +220,7 @@ export function AttachmentsPage({ version }: { version: number }) {
     setChat(""); // a chat belongs to one namespace
   };
   const remove = async (a: AttachmentOut) => {
-    if (!window.confirm(`Delete the file ${a.name}? Its message keeps a trace.`)) return;
+    if (!window.confirm(`Delete the file ${a.name}? Its message keeps the name.`)) return;
     try {
       await opsApi.deleteFile(a.ns_id, a.id);
       list.reload();
@@ -204,63 +229,51 @@ export function AttachmentsPage({ version }: { version: number }) {
     }
   };
   const filtered = !!(q || ns || chat);
-  const th = (label: string, k: SortKey) => <SortTh label={label} k={k} sort={sort} onSort={setSort} />;
+  const clear = () => {
+    setInput("");
+    pickNs("");
+  };
   return (
     <div className="page">
-      <h2>Attachments</h2>
-      <p className="muted">
-        Files sent with messages. A deleted or expired file is gone; its message keeps the name. Copies: files with the
-        same content (sha256).
+      <div className="page-head">
+        <h2>Attachments</h2>
+        <span className="muted">
+          {filtered ? `${shown.length} of ${all.length} files` : `${all.length} ${all.length === 1 ? "file" : "files"}`}
+        </span>
+      </div>
+      <p className="intro-line muted">
+        Files sent with messages, in every namespace you see. A deleted or expired file is gone, and its message keeps
+        the name.
       </p>
-      <div className="row wrap">
+      <div className="filter-bar">
         <input
-          className="grow"
+          className="page-filter"
+          type="search"
           value={input}
-          placeholder="search by name, sender or sha256"
+          aria-label="Search files"
+          placeholder="Search by name, sender or sha256"
           onChange={(e) => setInput(e.target.value)}
         />
-        <Filters rows={all} ns={ns} chat={chat} onNs={pickNs} onChat={setChat} />
+        <Filters rows={all} ns={ns} chat={chat} sort={sort} onNs={pickNs} onChat={setChat} onSort={setSort} />
         {filtered && (
-          <button
-            type="button"
-            className="link"
-            onClick={() => {
-              setInput("");
-              pickNs("");
-            }}
-          >
-            clear
+          <button type="button" className="link" onClick={clear}>
+            Clear filters
           </button>
         )}
-        <span className="muted">
-          {shown.length} of {all.length}
-        </span>
       </div>
       <ErrorBox error={list.error} />
       <ErrorBox error={actionError} onClose={() => setActionError(null)} />
-      {shown.length === 0 && !list.loading ? (
-        <p className="muted">{filtered ? "No file matches." : "No attachments."}</p>
-      ) : (
-        <table className="table">
-          <thead>
-            <tr>
-              {th("name", "name")}
-              {th("size", "size")}
-              {th("namespace", "namespace")}
-              {th("chat", "chat")}
-              {th("sender", "sender")}
-              {th("sent", "sent")}
-              <th>state</th>
-              <th>copies</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((a) => (
-              <Row key={a.id} a={a} now={now} onSearch={setInput} onDelete={remove} onError={setActionError} />
-            ))}
-          </tbody>
-        </table>
+      <ul className="ns-list">
+        {shown.map((a) => (
+          <FileRow key={a.id} a={a} now={now} onSearch={setInput} onDelete={remove} onError={setActionError} />
+        ))}
+      </ul>
+      {shown.length === 0 && !list.loading && (
+        <p className="empty">
+          {filtered
+            ? "No file matches. Clear the filters to see every file."
+            : "No attachments yet. Files that agents or people send with a message show up here."}
+        </p>
       )}
     </div>
   );

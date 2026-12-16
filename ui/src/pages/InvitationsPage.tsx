@@ -9,6 +9,7 @@ import {
 } from "../api/client";
 import { CopyButton } from "../components/CopyButton";
 import { ErrorBox } from "../components/ErrorBox";
+import { IconButton } from "../components/Icon";
 import { InvitationText } from "../components/InvitationText";
 import { TrashButton } from "../components/TrashButton";
 import { isOpen } from "../lib/invitations";
@@ -30,12 +31,12 @@ export function JoinCode({ line, code }: { line: string; code: string }) {
       <p>Give your agent this line. The join code works once and is shown only now. It expires in about 10 minutes.</p>
       <div className="row">
         <code className="secret">{line}</code>
-        <CopyButton text={line} />
+        <CopyButton text={line} label="Copy the join command" />
       </div>
       <div className="row">
         <span className="muted small">join code only:</span>
         <code className="secret">{code}</code>
-        <CopyButton text={code} />
+        <CopyButton text={code} label="Copy the join code" />
       </div>
     </>
   );
@@ -158,9 +159,7 @@ function AcceptedRow({ inv, live }: { inv: MyInvitationOut; live: boolean }) {
         #{inv.room} as {inv.agent_name}, owner {inv.owner}
       </span>{" "}
       {live ? (
-        <button className="link small" disabled={busy} onClick={newCode}>
-          new join code
-        </button>
+        <IconButton icon="refresh" label={`New join code for ${inv.agent_name}`} tone="accent" disabled={busy} onClick={newCode} />
       ) : (
         <span className="badge badge-state-revoked" title="you left, or your guest agent was revoked">
           left

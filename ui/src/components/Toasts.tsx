@@ -1,5 +1,6 @@
 import { useLive } from "../lib/live";
 import { clockTime } from "../lib/time";
+import { IconButton } from "./Icon";
 
 /** Alert events (join_code_reused, credential_leaked, ...) as dismissable banners. */
 export function Toasts() {
@@ -14,9 +15,7 @@ export function Toasts() {
             {event.data.name ? ` identity ${String(event.data.name)}` : ""} in namespace {event.ns ?? "?"} at{" "}
             {clockTime(event.time)}
           </span>
-          <button className="link" onClick={() => dismissAlert(id)}>
-            dismiss
-          </button>
+          <IconButton icon="close" label="Dismiss this alert" onClick={() => dismissAlert(id)} />
         </div>
       ))}
     </div>

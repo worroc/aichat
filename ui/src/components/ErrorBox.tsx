@@ -1,4 +1,5 @@
 import { ApiError } from "../api/client";
+import { IconButton } from "./Icon";
 
 /** Shows a server error envelope (code + message) or any other failure. */
 export function ErrorBox({ error, onClose }: { error: unknown; onClose?: () => void }) {
@@ -9,11 +10,7 @@ export function ErrorBox({ error, onClose }: { error: unknown; onClose?: () => v
     <div className="error-box" role="alert">
       <span className="error-code">{code}</span>
       <span className="error-message">{message}</span>
-      {onClose && (
-        <button className="link" onClick={onClose} aria-label="Dismiss">
-          dismiss
-        </button>
-      )}
+      {onClose && <IconButton icon="close" label="Dismiss" onClick={onClose} />}
     </div>
   );
 }

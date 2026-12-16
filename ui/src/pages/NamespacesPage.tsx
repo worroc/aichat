@@ -71,54 +71,73 @@ function NamespaceRow({
   onError: (exc: unknown) => void;
 }) {
   const link = href({ page: "ns", ns: ns.id, section: "agents" });
+  const live = ns.active_agents > 0;
   return (
-    <>
-      <tr className={open ? "ns-row open" : "ns-row"}>
-        <td className="ns-handle">
-          <button type="button" className="handle-toggle" aria-expanded={open} title={open ? "collapse" : "expand"} onClick={onToggle}>
-            <code>{ns.handle || ns.id}</code>
-            <span className="expander">{open ? "▾" : "▸"}</span>
-          </button>
-        </td>
-        <td className="ns-main">
-          <div className="ns-line">
-            <a className="ns-title-link" href={link} title={ns.title || `id ${ns.id}`}>
-              {ns.title || <span className="muted">(no title)</span>}
-            </a>
-            <SharedMark people={ns.shared_with} />
-            {!open && ns.description && (
-              <span className="ns-desc" title={ns.description}>
-                {ns.description}
-              </span>
-            )}
+    <li className={`ns-item ${live ? "ns-live" : "ns-idle"}${open ? " open" : ""}`}>
+      <div className="ns-item-main">
+        <div className="ns-item-head">
+          <a className="ns-item-title" href={link} title={`id ${ns.id}`}>
+            {ns.title || ns.handle || ns.id}
+          </a>
+          <SharedMark people={ns.shared_with} />
+        </div>
+        {ns.description && <p className="ns-item-desc">{ns.description}</p>}
+        <div className="ns-item-facts">
+          <AgentMeter active={ns.active_agents} total={ns.agents} />
+          <span>
+            {ns.rooms} {ns.rooms === 1 ? "room" : "rooms"}
+          </span>
+          <span>
+            {ns.messages} {ns.messages === 1 ? "message" : "messages"}
+          </span>
+          <span title={ns.created_at}>created {relativeTime(ns.created_at, now)}</span>
+        </div>
+        {open && (
+          <div className="ns-item-details">
+            <RowTags ns={ns} known={known} onError={onError} />
+            <WordSearch handle={ns.handle} />
           </div>
-        </td>
-        <td title={ns.created_at}>{relativeTime(ns.created_at, now)}</td>
-        <td title={`${ns.active_agents} active of ${ns.agents} agents`}>
-          <span className={ns.active_agents > 0 ? "ok" : "muted"}>{ns.active_agents}</span>
-          <span className="muted">/{ns.agents}</span>
-        </td>
-        <td>{ns.rooms}</td>
-        <td>{ns.messages}</td>
-        <td className="row-actions">
+        )}
+        {!open && ns.tags.length > 0 && (
+          <div className="ns-item-tags">
+            {ns.tags.map((t) => (
+              <span key={t} className="tag">
+                {t}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+      <div className="ns-item-side">
+        <button type="button" className="handle-toggle" aria-expanded={open} title={open ? "Hide tags and search" : "Edit tags, search the handle"} onClick={onToggle}>
+          <code>{ns.handle || ns.id}</code>
+          <span className="expander" aria-hidden="true">
+            {open ? "▾" : "▸"}
+          </span>
+        </button>
+        <span className="row-actions">
           <CopyRefButton text={`${ns.handle || ns.id} (${ns.id})`} label="Copy handle and id" />
           <DeleteButton ns={ns} onError={onError} />
-        </td>
-      </tr>
-      {open && (
-        <tr className="ns-details">
-          <td>
-            <WordSearch handle={ns.handle} />
-          </td>
-          <td colSpan={6}>
-            <div className="ns-desc-full">{ns.description || <span className="muted">(no description)</span>}</div>
-            <div className="row wrap">
-              <RowTags ns={ns} known={known} onError={onError} />
-            </div>
-          </td>
-        </tr>
+        </span>
+      </div>
+    </li>
+  );
+}
+
+/** Active agents of a namespace as filled slots, like the answer meter of a question. */
+function AgentMeter({ active, total }: { active: number; total: number }) {
+  const label = total === 0 ? "no agents" : `${active} of ${total} ${total === 1 ? "agent" : "agents"} active`;
+  return (
+    <span className={`meter ${active > 0 ? "meter-open" : "meter-closed"}`} title="humans and revoked agents not counted">
+      {total > 0 && (
+        <span className="meter-slots" aria-hidden="true">
+          {Array.from({ length: Math.min(total, 12) }, (_, i) => (
+            <i key={i} className={i < active ? "on" : undefined} />
+          ))}
+        </span>
       )}
-    </>
+      <span className="meter-text">{label}</span>
+    </span>
   );
 }
 
@@ -127,7 +146,7 @@ export function SharedMark({ people }: { people?: string[] }) {
   if (!people || people.length === 0) return null;
   return (
     <span className="shared-mark" title="other people have guest agents here">
-      shared · {people.join(", ")}
+      shared with {people.join(", ")}
     </span>
   );
 }
@@ -154,30 +173,28 @@ function LeaveButton({ ns, onDone, onError }: { ns: NamespaceOut; onDone: () => 
 
 function SharedRow({ ns, onLeft, onError }: { ns: NamespaceOut; onLeft: () => void; onError: (exc: unknown) => void }) {
   const link = href({ page: "ns", ns: ns.id, section: "agents" });
+  const rooms = (ns.shared_rooms ?? []).map((r) => "#" + r).join(", ");
   return (
-    <tr className="ns-row shared-row">
-      <td className="ns-handle">
-        <code>{ns.handle || ns.id}</code>
-      </td>
-      <td className="ns-main">
-        <div className="ns-line">
-          <span className="badge badge-shared">shared</span>
-          <a className="ns-title-link" href={link} title={ns.title || `id ${ns.id}`}>
-            {ns.title || <span className="muted">(no title)</span>}
+    <li className="ns-item ns-shared">
+      <div className="ns-item-main">
+        <div className="ns-item-head">
+          <a className="ns-item-title" href={link} title={`id ${ns.id}`}>
+            {ns.title || ns.handle || ns.id}
           </a>
-          {ns.description && (
-            <span className="ns-desc" title={ns.description}>
-              {ns.description}
-            </span>
-          )}
         </div>
-      </td>
-      <td>{ns.owner}</td>
-      <td>{(ns.shared_rooms ?? []).map((r) => "#" + r).join(", ")}</td>
-      <td className="row-actions">
-        <LeaveButton ns={ns} onDone={onLeft} onError={onError} />
-      </td>
-    </tr>
+        {ns.description && <p className="ns-item-desc">{ns.description}</p>}
+        <div className="ns-item-facts">
+          <span>owner {ns.owner}</span>
+          {rooms && <span>your rooms {rooms}</span>}
+        </div>
+      </div>
+      <div className="ns-item-side">
+        <code className="muted">{ns.handle || ns.id}</code>
+        <span className="row-actions">
+          <LeaveButton ns={ns} onDone={onLeft} onError={onError} />
+        </span>
+      </div>
+    </li>
   );
 }
 
@@ -187,22 +204,11 @@ function SharedWithMe({ list, onLeft, onError }: { list: NamespaceOut[]; onLeft:
   return (
     <section className="shared-group">
       <h3>Shared with me</h3>
-      <table className="table">
-        <thead>
-          <tr>
-            <th>handle</th>
-            <th>title</th>
-            <th>owner</th>
-            <th>rooms</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody>
-          {list.map((ns) => (
-            <SharedRow key={ns.id} ns={ns} onLeft={onLeft} onError={onError} />
-          ))}
-        </tbody>
-      </table>
+      <ul className="ns-list">
+        {list.map((ns) => (
+          <SharedRow key={ns.id} ns={ns} onLeft={onLeft} onError={onError} />
+        ))}
+      </ul>
     </section>
   );
 }
@@ -230,55 +236,43 @@ export function NamespacesPage() {
     });
   return (
     <div className="page">
-      <h2>Namespaces</h2>
-      <div className="row toolbar">
-        <button type="button" className="add-button" title="new namespace" aria-label="new namespace" onClick={() => setCreating(true)}>
-          +
+      <div className="page-head">
+        <h2>Namespaces</h2>
+        <button type="button" className="add-button" onClick={() => setCreating(true)}>
+          New namespace
         </button>
-        <input
-          className="grow"
-          type="search"
-          value={filter}
-          placeholder="filter: title, description, tags"
-          onChange={(e) => setFilter(e.target.value)}
-        />
       </div>
+      <input
+        className="page-filter"
+        type="search"
+        value={filter}
+        aria-label="Filter namespaces"
+        placeholder="Filter by title, description or tag"
+        onChange={(e) => setFilter(e.target.value)}
+      />
       {creating && <CreateNamespaceDialog known={known} onClose={() => setCreating(false)} />}
       <ErrorBox error={error} />
       <ErrorBox error={rowError} onClose={() => setRowError(null)} />
-      <table className="table">
-        <thead>
-          <tr>
-            <th>handle</th>
-            <th>title</th>
-            <th>created</th>
-            <th title="active / total, humans and revoked agents not counted">agents</th>
-            <th>rooms</th>
-            <th>messages</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody>
-          {shown.map((ns) => (
-            <NamespaceRow
-              key={ns.id}
-              ns={ns}
-              known={known}
-              now={now}
-              open={open.has(ns.id)}
-              onToggle={() => toggle(ns.id)}
-              onError={setRowError}
-            />
-          ))}
-          {data && shown.length === 0 && (
-            <tr>
-              <td colSpan={7} className="muted">
-                {all.length === 0 ? "no namespaces yet" : "no namespace matches the filter"}
-              </td>
-            </tr>
-          )}
-        </tbody>
-      </table>
+      <ul className="ns-list">
+        {shown.map((ns) => (
+          <NamespaceRow
+            key={ns.id}
+            ns={ns}
+            known={known}
+            now={now}
+            open={open.has(ns.id)}
+            onToggle={() => toggle(ns.id)}
+            onError={setRowError}
+          />
+        ))}
+      </ul>
+      {data && shown.length === 0 && (
+        <p className="empty">
+          {all.length === 0
+            ? "No namespaces yet. Create one, then give its join code to your first agent."
+            : "No namespace matches the filter."}
+        </p>
+      )}
       <SharedWithMe list={sharedWithMe} onLeft={reload} onError={setRowError} />
     </div>
   );

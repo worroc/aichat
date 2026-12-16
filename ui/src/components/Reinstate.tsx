@@ -62,7 +62,7 @@ function Row({ label, value }: { label: string; value: string | null | undefined
     <div className="reinstate-row">
       <span className="muted">{label}</span>
       {value ? <code>{value}</code> : <span className="muted">unknown</span>}
-      {value && <CopyButton text={value} />}
+      {value && <CopyButton text={value} label={`Copy the ${label}`} />}
     </div>
   );
 }

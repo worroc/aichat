@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useLive } from "../lib/live";
 import { clockTime } from "../lib/time";
 import { useResizable } from "../lib/useResizable";
+import { IconButton } from "./Icon";
 
 const SHOWN = 80;
 
@@ -24,9 +25,13 @@ export function EventLog({ ns }: { ns?: string }) {
         />
       )}
       <header>
-        <button className="link" onClick={() => setOpen(!open)}>
-          {open ? "Hide" : "Show"} events
-        </button>
+        <IconButton
+          icon="events"
+          label={open ? "Hide the event log" : "Show the event log"}
+          tone="accent"
+          pressed={open}
+          onClick={() => setOpen(!open)}
+        />
         <span className={`dot dot-${status}`} title={statusDetail ?? status} />
         <span className="muted">{status}</span>
         {ns && open && (
