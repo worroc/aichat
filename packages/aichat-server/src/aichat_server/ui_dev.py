@@ -19,7 +19,7 @@ from . import lifecycle, tls
 
 # packages/aichat-server/src/aichat_server/ui_dev.py -> repo root -> ui/
 DEFAULT_UI_DIR = Path(__file__).resolve().parents[4] / "ui"
-UI_MARKER = b"<title>aichat operator</title>"
+UI_MARKER = b"<title>AiChat</title>"  # must match ui/index.html: tells our UI from another server on the port
 STOP_CHILD_TIMEOUT = 10.0
 DEFAULT_TLS_HUB = "https://127.0.0.1:8765"
 

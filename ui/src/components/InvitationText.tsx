@@ -21,7 +21,7 @@ export function InvitationText({ inv, place }: { inv: InvitationOut; place: Invi
           install instructions
         </label>
         <span className="grow" />
-        <CopyButton text={text} />
+        <CopyButton text={text} label="Copy the invitation text" />
       </div>
     </div>
   );

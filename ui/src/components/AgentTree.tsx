@@ -1,7 +1,7 @@
 import type { OpsIdentityOut } from "../api/client";
+import { Who } from "./Who";
 import { href } from "../lib/router";
 import { relativeTime } from "../lib/time";
-import { Badge } from "./Badge";
 
 interface Node {
   agent: OpsIdentityOut;
@@ -35,6 +35,11 @@ function flatten(agents: OpsIdentityOut[]): Node[] {
   return out;
 }
 
+/** An agent's state as a word: "active" is the quiet default, other states carry their color. */
+export function StateWord({ state }: { state: string }) {
+  return <span className={`state-word state-${state}`}>{state}</span>;
+}
+
 export function AgentTree({ ns, agents, now }: { ns: string; agents: OpsIdentityOut[]; now: number }) {
   return (
     <table className="table">
@@ -56,17 +61,17 @@ export function AgentTree({ ns, agents, now }: { ns: string; agents: OpsIdentity
             <td style={{ paddingLeft: `${0.5 + level * 1.4}rem` }} title={a.description}>
               {level > 0 && <span className="muted tree-mark">└ </span>}
               <a href={href({ page: "agent", ns, name: a.name })}>
-                <strong>{a.name}</strong>
+                <strong>
+                  <Who name={a.name} role={a.role} provider={a.provider} />
+                </strong>
               </a>
             </td>
-            <td>
-              <Badge tone={`role-${a.role}`}>{a.role}</Badge>
-            </td>
+            <td className={`role-word role-${a.role}`}>{a.role}</td>
             <td>{a.kind}</td>
             <td>{a.provider}</td>
             <td>{a.machine ?? <span className="muted">?</span>}</td>
             <td>
-              <Badge tone={`state-${a.state}`}>{a.state}</Badge>
+              <StateWord state={a.state} />
             </td>
             <td title={a.last_seen ?? ""}>{relativeTime(a.last_seen, now)}</td>
             <td>

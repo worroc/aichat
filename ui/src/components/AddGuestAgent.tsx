@@ -3,6 +3,7 @@ import { useState } from "react";
 import { opsApi, type AcceptInvitationResponse } from "../api/client";
 import { JoinCode, joinLine } from "../pages/InvitationsPage";
 import { ErrorBox } from "./ErrorBox";
+import { IconButton } from "./Icon";
 import { Modal } from "./Modal";
 
 /** `link`: a small text link (lists); else an outlined button (the room header, like Share). */
@@ -21,14 +22,13 @@ export function AddGuestAgent({ ns, room, link = false }: { ns: string; room: st
   };
   return (
     <>
-      <button
-        type="button"
-        className={link ? "link small" : "outline"}
-        onClick={add}
-        title="add one more of your agents to this room (no new invitation)"
-      >
-        + agent
-      </button>
+      {link ? (
+        <button type="button" className="link small" onClick={add} title="add one more of your agents to this room (no new invitation)">
+          + agent
+        </button>
+      ) : (
+        <IconButton icon="agentAdd" label={`Add one more of your agents to #${room}`} tone="accent" onClick={add} />
+      )}
       <ErrorBox error={error} onClose={() => setError(null)} />
       {added && (
         <Modal title={`Your agent ${added.agent_name} in #${added.room}`} onClose={() => setAdded(null)}>

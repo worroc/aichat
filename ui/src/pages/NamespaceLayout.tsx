@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useMemo, type ReactNode } from "react";
 import {
   ApiError,
   opsApi,
@@ -16,6 +16,8 @@ import { SharedIcon, sharedTitle } from "../components/SharedIcon";
 import { ThreadView } from "../components/ThreadView";
 import { forgetHuman, useHuman } from "../lib/human";
 import { useLive } from "../lib/live";
+import { buildLanes, LaneContext, ProviderContext } from "../lib/lanes";
+import { displayName, Who } from "../components/Who";
 import { href, type NsRoute, type Section } from "../lib/router";
 import { useAsync } from "../lib/useAsync";
 import { AgentPage } from "./AgentPage";
@@ -35,7 +37,9 @@ function HumanLinks({ ns, humans, active }: { ns: string; humans: OpsIdentityOut
       {humans.map((h) => (
         <li key={h.name} className={h.name === active ? "active" : undefined}>
           <a href={href({ page: "agent", ns, name: h.name })} title="all messages of this human">
-            <span className="clip">🧑 {h.name}</span>
+            <span className="clip">
+              <Who name={h.name} role="human" />
+            </span>
           </a>
         </li>
       ))}
@@ -50,17 +54,21 @@ function ChannelLinks(props: {
   active?: string;
   humans?: OpsIdentityOut[];
   activeHuman?: string;
+  action?: ReactNode; // an icon button beside the heading, e.g. New room
 }) {
   const { ns, title, channels, active, humans = [] } = props;
   return (
     <section>
-      <h4>{title}</h4>
+      <div className="nav-head">
+        <h4>{title}</h4>
+        {props.action}
+      </div>
       <ul className="nav">
         <HumanLinks ns={ns} humans={humans} active={props.activeHuman} />
         {channels.map((c) => (
           <li key={c.id} className={c.id === active ? "active" : undefined}>
             <a href={href({ page: "channel", ns, channelId: c.id })}>
-              <span className="clip">{c.kind === "room" ? "#" + c.name : c.name.replace("|", " ↔ ")}</span>
+              <span className="clip">{c.kind === "room" ? "#" + c.name : c.name.split("|").map(displayName).join(" ↔ ")}</span>
               {sharedTitle(c) && <SharedIcon title={sharedTitle(c) ?? ""} />}
               <span className="count">{c.last_seq}</span>
             </a>
@@ -74,12 +82,13 @@ function ChannelLinks(props: {
 
 function Sidebar(props: {
   route: NsRoute;
+  info: NamespaceOut | null;
   channels: ChannelOut[];
   agents: OpsIdentityOut[];
   humanPanel: React.ReactNode;
   guest: boolean;
 }) {
-  const { route, channels } = props;
+  const { route, channels, info } = props;
   if (props.guest) return <GuestSidebar {...props} />;
   const active = route.page === "channel" ? route.channelId : undefined;
   const activeHuman = route.page === "agent" ? route.name : undefined;
@@ -89,9 +98,10 @@ function Sidebar(props: {
       <a className="muted small" href={href({ page: "namespaces" })}>
         &larr; namespaces
       </a>
-      <code className="ns-id" title={route.ns}>
-        {route.ns}
-      </code>
+      <div className="ns-name" title={route.ns}>
+        {info?.title || info?.handle || route.ns}
+        {info?.handle && info.title && <code className="ns-handle-sub">{info.handle}</code>}
+      </div>
       <ul className="nav">
         {SECTIONS.map(([section, label]) => (
           <li key={section} className={route.page === "ns" && route.section === section ? "active" : undefined}>
@@ -99,8 +109,13 @@ function Sidebar(props: {
           </li>
         ))}
       </ul>
-      <ChannelLinks ns={route.ns} title="Rooms" channels={channels.filter((c) => c.kind === "room")} active={active} />
-      <NewRoomButton ns={route.ns} />
+      <ChannelLinks
+        ns={route.ns}
+        title="Rooms"
+        channels={channels.filter((c) => c.kind === "room")}
+        active={active}
+        action={<NewRoomButton ns={route.ns} />}
+      />
       <ChannelLinks
         ns={route.ns}
         title="Direct"
@@ -215,6 +230,14 @@ export function NamespaceLayout({ route, humanName, onChangeName }: LayoutProps)
   const agents = useAsync(() => opsApi.agents(ns), [ns], version);
   const channels = useAsync(() => opsApi.channels(ns), [ns], version);
   const channelList = channels.data ?? [];
+  const agentNames = (agents.data ?? []).map((a) => a.name).join("\n");
+  const lanes = useMemo(() => buildLanes(agentNames ? agentNames.split("\n") : []), [agentNames]);
+  // keyed by a string so the map only changes when a name or a provider does (agent names have no "=")
+  const providerKey = (agents.data ?? []).map((a) => `${a.name}=${a.provider}`).join("\n");
+  const providers = useMemo(() => {
+    const pairs = providerKey ? providerKey.split("\n") : [];
+    return new Map(pairs.map((p) => [p.slice(0, p.indexOf("=")), p.slice(p.indexOf("=") + 1)]));
+  }, [providerKey]);
 
   // A chat link becomes the DM channel of the human with the agent once the human is known;
   // replace() keeps the link out of the back history.
@@ -282,9 +305,12 @@ export function NamespaceLayout({ route, humanName, onChangeName }: LayoutProps)
   }
 
   return (
+    <LaneContext.Provider value={lanes}>
+    <ProviderContext.Provider value={providers}>
     <div className="ns-layout">
       <Sidebar
         route={route}
+        info={info.data ?? null}
         channels={channelList}
         agents={agents.data ?? []}
         humanPanel={
@@ -304,5 +330,7 @@ export function NamespaceLayout({ route, humanName, onChangeName }: LayoutProps)
       </main>
       <EventLog ns={ns} />
     </div>
+    </ProviderContext.Provider>
+    </LaneContext.Provider>
   );
 }

@@ -1,6 +1,7 @@
 import { opsApi, type HumanResponse } from "../api/client";
 import { useAsync } from "../lib/useAsync";
 import { ErrorBox } from "./ErrorBox";
+import { IconButton } from "./Icon";
 import { MessageItem } from "./MessageItem";
 
 interface Props {
@@ -20,11 +21,8 @@ export function ThreadView({ ns, threadId, version, human, onClose }: Props) {
         <h3>Thread</h3>
         <code className="muted small">{threadId}</code>
         <span className="grow" />
-        {onClose && (
-          <button className="link" onClick={onClose}>
-            close
-          </button>
-        )}
+        <IconButton icon="refresh" label="Refresh the thread" tone="accent" onClick={reload} />
+        {onClose && <IconButton icon="close" label="Close the thread" onClick={onClose} />}
       </header>
       <ErrorBox error={error} />
       <ul className="messages">
@@ -33,9 +31,6 @@ export function ThreadView({ ns, threadId, version, human, onClose }: Props) {
         ))}
       </ul>
       {data && data.messages.length === 0 && <p className="muted">empty thread</p>}
-      <button className="link small" onClick={reload}>
-        refresh
-      </button>
     </div>
   );
 }

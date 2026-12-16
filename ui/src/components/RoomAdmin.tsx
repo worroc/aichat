@@ -3,6 +3,7 @@ import { useState, type FormEvent } from "react";
 import { opsApi, type ChannelOut } from "../api/client";
 import { href } from "../lib/router";
 import { ErrorBox } from "./ErrorBox";
+import { IconButton } from "./Icon";
 import { Modal } from "./Modal";
 
 /** The hub's default room: it cannot be renamed or deleted. */
@@ -65,9 +66,7 @@ export function NewRoomButton({ ns }: { ns: string }) {
   };
   return (
     <>
-      <button type="button" className="link small" onClick={() => setOpen(true)} title="create a room">
-        + New room
-      </button>
+      <IconButton icon="plus" label="New room" tone="accent" onClick={() => setOpen(true)} />
       {open && <RoomNameDialog title="New room" initial="" action="Create" onCancel={() => setOpen(false)} save={save} />}
     </>
   );
@@ -95,13 +94,9 @@ export function RoomActions({ ns, channel }: { ns: string; channel: ChannelOut }
     }
   };
   return (
-    <div className="row wrap">
-      <button type="button" className="outline" onClick={() => setRenaming(true)} title="rename this room">
-        Rename
-      </button>
-      <button type="button" className="outline danger" onClick={remove} title="delete this room and its messages">
-        Delete
-      </button>
+    <div className="row icon-row">
+      <IconButton icon="edit" label={`Rename #${channel.name}`} tone="accent" onClick={() => setRenaming(true)} />
+      <IconButton icon="trash" label={`Delete #${channel.name} and its messages`} tone="danger" onClick={remove} />
       <ErrorBox error={error} onClose={() => setError(null)} />
       {renaming && (
         <RoomNameDialog

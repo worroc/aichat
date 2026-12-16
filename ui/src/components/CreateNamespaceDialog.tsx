@@ -122,7 +122,7 @@ function JoinCode({ created, onClose }: { created: CreateNamespaceResponse; onCl
       </p>
       <div className="row">
         <code className="secret">{created.join_code}</code>
-        <CopyButton text={created.join_code} />
+        <CopyButton text={created.join_code} label="Copy the join code" />
       </div>
       <div className="row end">
         <button type="button" onClick={onClose}>

@@ -1,22 +1,24 @@
 // Rooms of a namespace as a tree: each room (a link to it) with its members below.
 import type { ChannelOut, OpsIdentityOut } from "../api/client";
 import { href } from "../lib/router";
-import { Badge } from "./Badge";
+import { StateWord } from "./AgentTree";
 import { SharedIcon, sharedTitle } from "./SharedIcon";
+import { Who } from "./Who";
 
+/** A room member: who it is (icon and name); the role and state only when they are not the plain defaults. */
 function Member({ ns, name, agent }: { ns: string; name: string; agent: OpsIdentityOut | undefined }) {
+  const who = <Who name={name} role={agent?.role} provider={agent?.provider} />;
   return (
     <li className={agent?.state === "revoked" ? "dim" : undefined}>
-      <span className="muted tree-mark">└ </span>
-      {agent ? <a href={href({ page: "agent", ns, name })}>{name}</a> : <span>{name}</span>}
-      {agent && (
+      {agent ? <a href={href({ page: "agent", ns, name })}>{who}</a> : who}
+      {agent?.role === "admin" && <span className="role-word role-admin"> admin</span>}
+      {agent && agent.state !== "active" && (
         <>
           {" "}
-          <Badge tone={`role-${agent.role}`}>{agent.role}</Badge>{" "}
-          <Badge tone={`state-${agent.state}`}>{agent.state}</Badge>
-          {agent.guest_of && <span className="muted small"> guest of {agent.guest_of}</span>}
+          <StateWord state={agent.state} />
         </>
       )}
+      {agent?.guest_of && <span className="muted small"> guest of {agent.guest_of}</span>}
     </li>
   );
 }
@@ -35,7 +37,7 @@ export function RoomTree({ ns, rooms, agents }: { ns: string; rooms: ChannelOut[
             </a>
             {shared && <SharedIcon title={shared} />}{" "}
             <span className="muted small">
-              {room.members.length} member{room.members.length === 1 ? "" : "s"} &middot; {room.messages} message
+              {room.members.length} member{room.members.length === 1 ? "" : "s"}, {room.messages} message
               {room.messages === 1 ? "" : "s"}
             </span>
             <ul className="plain-list room-tree-members">

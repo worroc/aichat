@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { HumanResponse, MessageMetadata, PostKind, PostMessageRequest } from "../api/client";
 import { humanApi } from "../api/client";
 import { ErrorBox } from "./ErrorBox";
+import { displayName, Who } from "./Who";
 
 export type Target = { kind: "room"; room: string; members: string[] } | { kind: "dm"; peer: string };
 
@@ -60,6 +61,7 @@ export function Composer({ human, target, onPosted }: Props) {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy || !text.trim()) return;
     setBusy(true);
     setError(null);
     try {
@@ -91,9 +93,13 @@ export function Composer({ human, target, onPosted }: Props) {
         onChange={(e) => setText(e.target.value)}
         rows={3}
         style={paint ? { background: bg, color: fg } : undefined}
-        placeholder={`Write as ${human.name} to ${target.kind === "room" ? "#" + target.room : "@" + target.peer}`}
+        placeholder={`Write as ${displayName(human.name)} to ${target.kind === "room" ? "#" + target.room : displayName(target.peer)}`}
+        aria-describedby="composer-hint"
         onKeyDown={(e) => {
-          if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) void submit(e);
+          // Enter sends; Shift+Enter adds a line. Not while an input method is still composing a character.
+          if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+          e.preventDefault();
+          void submit(e);
         }}
       />
       <div className="row wrap">
@@ -122,7 +128,7 @@ export function Composer({ human, target, onPosted }: Props) {
             <summary>to: {to.size ? [...to].join(", ") : "everyone"}</summary>
             {others.map((n) => (
               <label key={n}>
-                <input type="checkbox" checked={to.has(n)} onChange={() => toggle(n)} /> {n}
+                <input type="checkbox" checked={to.has(n)} onChange={() => toggle(n)} /> <Who name={n} />
               </label>
             ))}
           </details>
@@ -143,9 +149,9 @@ export function Composer({ human, target, onPosted }: Props) {
           <input type="checkbox" checked={pinned} onChange={(e) => setPinned(e.target.checked)} /> pin
         </label>
         <span className="grow" />
-        <button type="submit" disabled={busy || !text.trim()}>
-          {busy ? "Sending..." : "Send"}
-        </button>
+        <span id="composer-hint" className="muted small composer-hint" aria-live="polite">
+          {busy ? "Sending…" : "Enter to send, Shift+Enter for a new line"}
+        </span>
       </div>
       <ErrorBox error={error} onClose={() => setError(null)} />
     </form>

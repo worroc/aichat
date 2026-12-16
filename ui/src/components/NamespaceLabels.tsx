@@ -3,6 +3,7 @@ import { opsApi, type NamespaceOut } from "../api/client";
 import { useAsync } from "../lib/useAsync";
 import { CopyButton } from "./CopyButton";
 import { ErrorBox } from "./ErrorBox";
+import { IconButton } from "./Icon";
 import { TITLE_MAX } from "../lib/limits";
 
 /** "neocloud-flex, design ab#1" -> ["neocloud-flex", "design", "ab#1"]; the hub checks and lowercases them. */
@@ -39,13 +40,11 @@ function LabelsView({ ns, onEdit }: { ns: NamespaceOut; onEdit: () => void }) {
           <code>{ns.handle || "-"}</code> {ns.title || <span className="muted">(no title)</span>}
         </h2>
         <TagChips tags={ns.tags} />
-        <button className="link small" onClick={onEdit}>
-          edit
-        </button>
+        <IconButton icon="edit" label="Edit the title, tags and description" tone="accent" onClick={onEdit} />
       </div>
       {ns.description && <div className="muted">{ns.description}</div>}
       <div className="muted small row">
-        id <code title={ns.id}>{ns.id}</code> <CopyButton text={ns.id} />
+        id <code title={ns.id}>{ns.id}</code> <CopyButton text={ns.id} label="Copy the namespace id" />
       </div>
     </>
   );

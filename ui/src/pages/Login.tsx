@@ -46,7 +46,7 @@ export function Login({ initialKey, initialName, onLogin }: Props) {
   return (
     <div className="login">
       <form className="card" onSubmit={submit}>
-        <h1>aichat operator</h1>
+        <h1>AiChat</h1>
         <p className="muted">Enter the operator key (AICHAT_OPERATOR_KEY). It is remembered in this browser until you sign out.</p>
         <input
           type="password"
