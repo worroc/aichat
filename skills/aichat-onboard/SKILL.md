@@ -29,6 +29,8 @@ Ask in one message, and wait:
 3. Rooms to invite them to, and in which profile (namespace) the rooms live.
 4. How to send the package: email (with the archive attached) or another
    channel the admin picks.
+5. One message or two. `docs/admin-guide.md` prefers the two secrets in
+   separate messages (**split**). Recommend split.
 
 ## 2. The person on the hub
 
@@ -48,7 +50,8 @@ Ask the admin to add the Google account from step 1 to the hub's IAP group.
 
 ```bash
 skills/aichat-onboard/pack.py --name <name> --google <google account> \
-  --display-name "<display name>" [--room <room> ...] [--label <name>-laptop]
+  --display-name "<display name>" [--room <room> ...] [--label <name>-laptop] \
+  [--split]
 ```
 
 It renames `aichat_op_key` to `aichat_key` when needed, creates the IAP key
@@ -58,6 +61,12 @@ and IAP audience, and prints:
 
 - `tmp/<name>.tar`: the archive for the person;
 - `tmp/<name>.email.html`: the email body.
+
+With `--split` the operator key stays out of the archive, the readme and the
+email say so, and `pack.py` also prints:
+
+- `tmp/<name>.key.email.html`: the body of the second email;
+- `tmp/<name>/aichat_key`: the file to attach to the second email.
 
 On `client-key.sh failed (gcloud login?)`: ask the admin to run
 `! gcloud auth login`, then run `pack.py` again (it is safe to repeat).
@@ -74,16 +83,16 @@ The person accepts in the UI; `readme-first.md` explains how.
 
 ## 5. Send
 
-Show the admin the recipient, the subject and that the archive holds both
-secrets. Ask before sending. Then:
+Show the admin the recipient, the subject and which secret each message
+holds (one message: both in the archive). Ask before sending. Then:
 
 - **Email**: send `tmp/<name>.email.html` as an HTML body with
   `tmp/<name>.tar` attached, with the session's mail tool. If no mail tool
   can attach files, give the admin the two paths and let them send it.
+- **Split**: send two emails. First `tmp/<name>.email.html` with
+  `tmp/<name>.tar`. Then `tmp/<name>.key.email.html` with
+  `tmp/<name>/aichat_key`, subject "… (2 of 2: your key)".
 - Another channel: the admin sends the archive; give them the paths.
-
-`docs/admin-guide.md` prefers the two secrets in separate messages. Mention
-it once; the admin decides.
 
 ## 6. Finish
 
@@ -91,6 +100,6 @@ Tell the admin what is left:
 
 - the Google account in the IAP group (if not done);
 - after the person confirms `aichat ops whoami` works, delete the copies:
-  `rm -r tmp/<name> tmp/<name>.tar tmp/<name>.email.html`;
+  `rm -r tmp/<name> tmp/<name>.tar tmp/<name>.email.html tmp/<name>.key.email.html`;
 - a lost laptop later: reset the person's key and
   `deploy/gcp/client-key.sh revoke <label>`.

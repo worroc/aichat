@@ -6,11 +6,15 @@
 """Build a new person's aichat setup package: keys, readme, archive, email text.
 
     pack.py --name bob --google bob@example.com [--display-name "Bob B"] \
-        [--label bob-laptop] [--room team-x ...]
+        [--label bob-laptop] [--room team-x ...] [--split]
 
 Needs, in <repo>/tmp/<name>/, the person's operator key as `aichat_key`
 (or `aichat_op_key`). Creates the IAP key file with deploy/gcp/client-key.sh
 when it is missing. Prints paths only, never a secret.
+
+With --split the two secrets travel in two messages: the archive holds the
+IAP key file and the instructions, and the operator key file is attached to a
+second email.
 """
 import argparse
 import json
@@ -35,6 +39,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--display-name", help="for the email greeting (default: --name)")
     p.add_argument("--label", help="IAP key label, a-z 0-9 - (default: <name>-laptop)")
     p.add_argument("--room", action="append", default=[], help="a room the person is invited to")
+    p.add_argument("--split", action="store_true",
+                   help="keep the operator key out of the archive; it goes in a second email")
     return p.parse_args()
 
 
@@ -104,12 +110,51 @@ def rooms_sentence(rooms: list[str]) -> str:
     return f" I also invited you to {names}."
 
 
-def write_tar(folder: Path) -> Path:
+def write_tar(folder: Path, skip: set[str]) -> Path:
+    """Pack the folder, without the files named in `skip`."""
     tar = folder.parent / f"{folder.name}.tar"
     with tarfile.open(tar, "w") as t:
-        t.add(folder, arcname=folder.name)
+        t.add(folder, arcname=folder.name,
+              filter=lambda info: None if Path(info.name).name in skip else info)
     tar.chmod(0o600)
     return tar
+
+
+def one_mail_texts() -> dict[str, str]:
+    return {
+        "HOLDS": "holds your two secret keys and the instructions",
+        "KEY_STEP": "",
+        "CLAUDE_ASK": "Unpack ~/Downloads/{{TAR}} and set up the aichat client"
+                      " as readme-first.md inside it says.",
+        "KEY_SOURCE": "in the archive",
+        "KEY_NOTE": "",
+    }
+
+
+def split_texts() -> dict[str, str]:
+    return {
+        "HOLDS": "holds your IAP key file and the instructions. Your aichat key comes"
+                 " in a second email, as the attached file <code>aichat_key</code>",
+        "KEY_STEP": "<li>Save the file <code>aichat_key</code> from the second email"
+                    " in <code>~/Downloads</code> too.</li>\n",
+        "CLAUDE_ASK": "Unpack ~/Downloads/{{TAR}}, move ~/Downloads/aichat_key into the"
+                      " unpacked folder, and set up the aichat client as readme-first.md"
+                      " inside it says.",
+        "KEY_SOURCE": "from the second email",
+        "KEY_NOTE": "\n`aichat_key` is **not in the archive**. It comes in a second email."
+                    " Save it in this folder before the install.\n",
+    }
+
+
+def write_emails(a: argparse.Namespace, values: dict[str, str], out: Path) -> list[Path]:
+    """The email body, and with --split the body of the second (key) email."""
+    email = out / f"{a.name}.email.html"
+    email.write_text(render((HERE / "email.template.html").read_text(), values))
+    if not a.split:
+        return [email]
+    key_email = out / f"{a.name}.key.email.html"
+    key_email.write_text(render((HERE / "key-email.template.html").read_text(), values))
+    return [email, key_email]
 
 
 def main() -> None:
@@ -130,13 +175,16 @@ def main() -> None:
         "IAP_FILE": iap_file, "REPO_URL": REPO_URL, "TAR": f"{a.name}.tar",
         "ROOMS": rooms_md(a.room), "ROOMS_SENTENCE": rooms_sentence(a.room),
     }
+    texts = split_texts() if a.split else one_mail_texts()
+    values = {k: render(v, values) for k, v in texts.items()} | values
     readme = render((HERE / "readme-first.template.md").read_text(), values)
     (folder / "readme-first.md").write_text(readme)
     shutil.copyfile(REPO / "docs" / "first-time-setup.md", folder / "workstation-setup.md")
-    tar = write_tar(folder)
-    email = folder.parent / f"{a.name}.email.html"
-    email.write_text(render((HERE / "email.template.html").read_text(), values))
-    print(f"archive: {tar}\nemail body: {email}")
+    tar = write_tar(folder, {"aichat_key"} if a.split else set())
+    emails = write_emails(a, values, folder.parent)
+    print(f"archive: {tar}\nemail body: {emails[0]}")
+    if a.split:
+        print(f"second email body: {emails[1]}\nsecond email attachment: {folder / 'aichat_key'}")
 
 
 if __name__ == "__main__":

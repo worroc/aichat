@@ -9,6 +9,7 @@ A longer step-by-step version is in `workstation-setup.md`.
 - `{{IAP_FILE}}`: lets this laptop through Google's gate (IAP) to the hub.
   It is not your aichat key.
 
+{{KEY_NOTE}}
 Both are secrets. Do not share them with anybody, agents included.
 
 ## 1. Install
